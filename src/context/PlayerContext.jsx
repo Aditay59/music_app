@@ -6,6 +6,44 @@ import { useLocalLibrary } from './LocalLibraryContext';
 
 const PlayerContext = createContext(null);
 const LAST_SESSION_KEY = 'vs_last_session_v1';
+const VOLUME_KEY = 'vs_volume_v2';
+const EQ_KEY = 'vs_eq_v1';
+
+export const EQ_BANDS = [
+  { freq: 60, type: 'lowshelf', label: '60Hz' },
+  { freq: 230, type: 'peaking', label: '230Hz', q: 1.0 },
+  { freq: 910, type: 'peaking', label: '910Hz', q: 1.0 },
+  { freq: 3600, type: 'peaking', label: '3.6k', q: 1.0 },
+  { freq: 14000, type: 'highshelf', label: '14k' },
+];
+
+export const EQ_PRESETS = {
+  Flat: [0, 0, 0, 0, 0],
+  'Bass Boost': [6, 4, 0, -1, 0],
+  Vocal: [-2, 1, 5, 4, 1],
+  Pop: [2, 1, 3, 2, 1],
+  Rock: [4, 2, -2, 3, 4],
+  'Lo-Fi': [3, 2, 0, -2, -5],
+};
+
+function readInitialEq() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(EQ_KEY) || 'null');
+    if (
+      raw &&
+      typeof raw === 'object' &&
+      Array.isArray(raw.gains) &&
+      raw.gains.length === EQ_BANDS.length
+    ) {
+      return {
+        enabled: Boolean(raw.enabled),
+        preset: typeof raw.preset === 'string' ? raw.preset : 'Custom',
+        gains: raw.gains.map((g) => Math.max(-12, Math.min(12, Number(g) || 0))),
+      };
+    }
+  } catch {}
+  return { enabled: false, preset: 'Flat', gains: [0, 0, 0, 0, 0] };
+}
 
 function readLastSession() {
   try {
@@ -40,6 +78,7 @@ export const PlayerProvider = ({ children }) => {
   if (!audioRef.current) {
     audioRef.current = new Audio();
     audioRef.current.preload = 'metadata';
+    audioRef.current.crossOrigin = 'anonymous';
   }
 
   const initialSession = useRef(readLastSession()).current;
@@ -58,11 +97,88 @@ export const PlayerProvider = ({ children }) => {
   });
   const skipAutoplayOnHydrateRef = useRef(initialSession.queue.length > 0);
   const [volume, setVolumeState] = useState(() => {
-    const saved = Number(localStorage.getItem('vs_volume'));
-    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 0.78;
+    const raw = localStorage.getItem(VOLUME_KEY);
+    if (raw === null || raw.trim() === '') return 1;
+    const saved = Number(raw);
+    return Number.isFinite(saved) && saved >= 0 && saved <= 1 ? saved : 1;
   });
-  const lastNonZeroVolumeRef = useRef(volume > 0 ? volume : 0.78);
+  const lastNonZeroVolumeRef = useRef(volume > 0 ? volume : 1);
   const [isMuted, setIsMuted] = useState(false);
+  const [eq, setEq] = useState(readInitialEq);
+  const eqRef = useRef(eq);
+  const eqGraphRef = useRef(null);
+  useEffect(() => {
+    eqRef.current = eq;
+    try {
+      localStorage.setItem(EQ_KEY, JSON.stringify(eq));
+    } catch {}
+  }, [eq]);
+
+  const applyEqToGraph = useCallback((nextEq) => {
+    const graph = eqGraphRef.current;
+    if (!graph) return;
+    const now = graph.ctx.currentTime;
+    graph.filters.forEach((filter, i) => {
+      const target = nextEq.enabled ? nextEq.gains[i] || 0 : 0;
+      filter.gain.setTargetAtTime(target, now, 0.025);
+    });
+  }, []);
+
+  const ensureEqGraph = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio) return null;
+    if (eqGraphRef.current) {
+      if (eqGraphRef.current.ctx.state === 'suspended') {
+        eqGraphRef.current.ctx.resume().catch(() => {});
+      }
+      return eqGraphRef.current;
+    }
+    try {
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtx) return null;
+      const ctx = new AudioCtx();
+      const source = ctx.createMediaElementSource(audio);
+      const filters = EQ_BANDS.map((band) => {
+        const node = ctx.createBiquadFilter();
+        node.type = band.type;
+        node.frequency.value = band.freq;
+        if (band.q) node.Q.value = band.q;
+        node.gain.value = 0;
+        return node;
+      });
+      // Soft limiter so heavy boosts (e.g. Bass Boost +6dB) stay clean without crackling
+      const limiter = ctx.createDynamicsCompressor();
+      limiter.threshold.value = -2;
+      limiter.knee.value = 12;
+      limiter.ratio.value = 4;
+      limiter.attack.value = 0.003;
+      limiter.release.value = 0.15;
+
+      let prev = source;
+      filters.forEach((f) => {
+        prev.connect(f);
+        prev = f;
+      });
+      prev.connect(limiter);
+      limiter.connect(ctx.destination);
+
+      eqGraphRef.current = { ctx, source, filters, limiter };
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
+      applyEqToGraph(eqRef.current);
+      return eqGraphRef.current;
+    } catch {
+      return null;
+    }
+  }, [applyEqToGraph]);
+
+  useEffect(() => {
+    if (eq.enabled) {
+      ensureEqGraph();
+    }
+    applyEqToGraph(eq);
+  }, [eq, ensureEqGraph, applyEqToGraph]);
   const [isShuffle, setIsShuffle] = useState(false);
   // Repeat modes: 'off' | 'all' | 'count' | 'one'
   const [repeatMode, setRepeatMode] = useState('off');
@@ -388,7 +504,7 @@ export const PlayerProvider = ({ children }) => {
     } catch {
       // iOS Safari treats audio.volume as read-only; audio.muted handles mute cleanly!
     }
-    localStorage.setItem('vs_volume', String(volume));
+    localStorage.setItem(VOLUME_KEY, String(volume));
   }, [volume, isMuted]);
 
   // Load new track ONLY when track ID changes (pause/resume never restarts!)
@@ -599,12 +715,15 @@ export const PlayerProvider = ({ children }) => {
     }
     const audio = audioRef.current;
     skipAutoplayOnHydrateRef.current = false;
+    if (eqRef.current.enabled) {
+      ensureEqGraph();
+    }
     if (audio.paused) {
       audio.play().catch(() => {});
     } else {
       audio.pause();
     }
-  }, [currentTrack]);
+  }, [currentTrack, ensureEqGraph]);
 
   const seekTo = useCallback(
     (seconds) => {
@@ -649,8 +768,8 @@ export const PlayerProvider = ({ children }) => {
 
   const toggleMute = useCallback(() => {
     if (isMuted || volume === 0) {
-      // Restores last audible level (or 78% if user dragged slider to 0)
-      const restore = lastNonZeroVolumeRef.current > 0.02 ? lastNonZeroVolumeRef.current : 0.78;
+      // Restores last audible level (or 100% if user dragged slider to 0)
+      const restore = lastNonZeroVolumeRef.current > 0.02 ? lastNonZeroVolumeRef.current : 1;
       setVolumeState(restore);
       setIsMuted(false);
     } else {
@@ -658,6 +777,49 @@ export const PlayerProvider = ({ children }) => {
       setIsMuted(true);
     }
   }, [isMuted, volume]);
+
+  const toggleEq = useCallback(() => {
+    setEq((prev) => {
+      const next = { ...prev, enabled: !prev.enabled };
+      if (next.enabled) ensureEqGraph();
+      return next;
+    });
+  }, [ensureEqGraph]);
+
+  const setEqBand = useCallback(
+    (index, dbValue) => {
+      const clamped = Math.max(-12, Math.min(12, Math.round(Number(dbValue) * 2) / 2));
+      ensureEqGraph();
+      setEq((prev) => {
+        const gains = [...prev.gains];
+        gains[index] = clamped;
+        return { enabled: true, preset: 'Custom', gains };
+      });
+    },
+    [ensureEqGraph]
+  );
+
+  const applyEqPreset = useCallback(
+    (presetName) => {
+      const presetGains = EQ_PRESETS[presetName];
+      if (!presetGains) return;
+      ensureEqGraph();
+      setEq({
+        enabled: true,
+        preset: presetName,
+        gains: [...presetGains],
+      });
+    },
+    [ensureEqGraph]
+  );
+
+  const resetEq = useCallback(() => {
+    setEq((prev) => ({
+      ...prev,
+      preset: 'Flat',
+      gains: [0, 0, 0, 0, 0],
+    }));
+  }, []);
 
   const toggleShuffle = useCallback(() => setIsShuffle((s) => !s), []);
   const toggleAutoplay = useCallback(() => setAutoplayState((a) => !a), []);
@@ -763,6 +925,11 @@ export const PlayerProvider = ({ children }) => {
         duration,
         volume,
         isMuted,
+        eq,
+        toggleEq,
+        setEqBand,
+        applyEqPreset,
+        resetEq,
         isShuffle,
         repeatMode,
         repeatRemaining,

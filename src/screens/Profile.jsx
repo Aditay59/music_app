@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
-import { FaSignOutAlt, FaInfinity, FaTrash, FaSpotify, FaMusic, FaPen, FaCheck, FaDice } from 'react-icons/fa';
+import { FaSignOutAlt, FaInfinity, FaTrash, FaSpotify, FaMusic, FaPen, FaCheck, FaDice, FaSlidersH, FaUndo } from 'react-icons/fa';
 import { generateFunkyName, getOrCreateUserName } from '../utils/funkyName';
 import apiClient, { FALLBACK_COVER } from '../Spotify/Spotify';
 import { DEMO_PROFILE } from '../data/demoData';
 import { useLocalLibrary } from '../context/LocalLibraryContext';
-import { usePlayer } from '../context/PlayerContext';
+import { EQ_BANDS, EQ_PRESETS, usePlayer } from '../context/PlayerContext';
 import '../styles/globalStyles.css';
 import '../styles/favourites.css';
 
 const Profile = ({ demo, onSignOut }) => {
   const { playlists, likedTracks, recentTracks } = useLocalLibrary();
-  const { autoplay, toggleAutoplay } = usePlayer();
+  const { autoplay, toggleAutoplay, eq, toggleEq, setEqBand, applyEqPreset, resetEq } = usePlayer();
   const [info, setInfo] = useState({
     name: demo ? getOrCreateUserName() : 'Spotify User',
     email: demo ? 'Free Mode · Local Library' : '',
@@ -156,6 +156,80 @@ const Profile = ({ demo, onSignOut }) => {
         <div className="profile-stat-card">
           <p className="profile-stat-num">{recentTracks.length}</p>
           <p className="profile-stat-lbl">Recent Tracks</p>
+        </div>
+      </div>
+
+      <div className="profile-card eq-card">
+        <div className="eq-header">
+          <div>
+            <h3 className="section-label" style={{ marginBottom: 2, display: 'flex', alignItems: 'center', gap: 7 }}>
+              <FaSlidersH size={12} style={{ color: '#1db954' }} />
+              Audio Equalizer
+            </h3>
+            <p className="profile-row-sub">
+              5-band sound shaping · live on iTunes, Audius &amp; local tracks
+            </p>
+          </div>
+          <div className="eq-header-actions">
+            <button
+              type="button"
+              className="compact-import-btn"
+              onClick={resetEq}
+              title="Reset to Flat"
+              aria-label="Reset equalizer to Flat"
+            >
+              <FaUndo size={10} /> Reset
+            </button>
+            <button
+              type="button"
+              className={`autoplay-pill ${eq.enabled ? 'active' : ''}`}
+              onClick={toggleEq}
+            >
+              {eq.enabled ? 'ON' : 'OFF'}
+            </button>
+          </div>
+        </div>
+
+        <div className="eq-presets">
+          {Object.keys(EQ_PRESETS).map((name) => (
+            <button
+              key={name}
+              type="button"
+              className={`eq-preset-chip ${eq.enabled && eq.preset === name ? 'active' : ''}`}
+              onClick={() => applyEqPreset(name)}
+            >
+              {name}
+            </button>
+          ))}
+          {eq.enabled && eq.preset === 'Custom' && (
+            <span className="eq-preset-chip custom">Custom</span>
+          )}
+        </div>
+
+        <div className={`eq-bands ${eq.enabled ? '' : 'dimmed'}`}>
+          {EQ_BANDS.map((band, idx) => {
+            const val = eq.gains[idx] ?? 0;
+            const pct = ((val + 12) / 24) * 100;
+            return (
+              <div key={band.freq} className="eq-band">
+                <span className="eq-db">{val > 0 ? `+${val}` : val}</span>
+                <div className="eq-slider-slot">
+                  <input
+                    type="range"
+                    min={-12}
+                    max={12}
+                    step={0.5}
+                    value={val}
+                    style={{ '--eq-pct': `${pct}%` }}
+                    className="eq-slider"
+                    aria-label={`${band.label} gain`}
+                    onChange={(e) => setEqBand(idx, e.target.value)}
+                  />
+                </div>
+                <span className="eq-freq">{band.label}</span>
+              </div>
+            );
+          })}
         </div>
       </div>
 

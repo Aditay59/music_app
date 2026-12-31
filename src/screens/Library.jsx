@@ -11,7 +11,7 @@ import LocalFilesDrop from '../components/LocalFilesDrop';
 import '../styles/globalStyles.css';
 import '../styles/library.css';
 
-const DISCOVER_CACHE_KEY = 'vs_home_discover_v2';
+const DISCOVER_CACHE_KEY = 'vs_home_discover_v3';
 const DISCOVER_TTL_MS = 1000 * 60 * 15;
 
 const MOOD_TILES = [
@@ -59,6 +59,39 @@ function readDiscoverCache() {
     if (raw && Date.now() - raw.ts < DISCOVER_TTL_MS) return raw;
   } catch {}
   return null;
+}
+
+function trackFingerprint(t) {
+  const title = String(t?.name || '')
+    .toLowerCase()
+    .replace(/\(\s*(feat\.?|ft\.?|from\b|explicit|clean|single|album|bonus|deluxe|original|motion picture)[^)]*\)/gi, ' ')
+    .replace(/\[\s*(feat\.?|ft\.?|from\b|explicit|clean|single|album|bonus|deluxe)[^\]]*\]/gi, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const primaryArtist = String(t?.artists?.[0]?.name || '')
+    .toLowerCase()
+    .split(/[,&]|feat\.?|ft\./i)[0]
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return title ? `${title}|${primaryArtist}` : '';
+}
+
+function dedupeTracks(list, limit) {
+  const seenIds = new Set();
+  const seenKeys = new Set();
+  const out = [];
+  for (const t of list || []) {
+    if (!t?.id) continue;
+    const key = trackFingerprint(t);
+    if (seenIds.has(t.id) || (key && seenKeys.has(key))) continue;
+    seenIds.add(t.id);
+    if (key) seenKeys.add(key);
+    out.push(t);
+    if (limit && out.length >= limit) break;
+  }
+  return out;
 }
 
 function getGreeting() {
@@ -194,14 +227,14 @@ const Library = ({ onSwitchToFree }) => {
 
     let cancelled = false;
     Promise.allSettled([
-      searchITunesTracks('trending hits 2025', 15),
+      searchITunesTracks('trending hits 2025', 25),
       searchITunesAlbums('Arijit Singh The Weeknd', 10),
       fetchTrendingAudius(10),
     ]).then(([sRes, aRes, auRes]) => {
       if (cancelled) return;
-      const songs = sRes.status === 'fulfilled' ? sRes.value : [];
+      const songs = dedupeTracks(sRes.status === 'fulfilled' ? sRes.value : [], 15);
       const albums = aRes.status === 'fulfilled' ? aRes.value : [];
-      const audius = auRes.status === 'fulfilled' ? auRes.value : [];
+      const audius = dedupeTracks(auRes.status === 'fulfilled' ? auRes.value : [], 10);
       setTrendingSongs(songs);
       setTopAlbums(albums);
       setTrendingFull(audius);
@@ -276,20 +309,16 @@ const Library = ({ onSwitchToFree }) => {
   }, [free]);
 
   const playlists = free ? localPlaylists : spotifyPlaylists;
-  const recentTracks = free ? localRecent : spotifyRecent;
+  const recentTracks = useMemo(
+    () => dedupeTracks(free ? localRecent : spotifyRecent),
+    [free, localRecent, spotifyRecent]
+  );
 
-  // Build YouTube Music-style Quick Picks (up to 12 tracks -> 3 slides × 4 compact rows)
-  const quickPickTracks = useMemo(() => {
-    const seen = new Set();
-    const merged = [];
-    for (const t of [...recentTracks, ...trendingSongs]) {
-      if (!t?.id || seen.has(t.id)) continue;
-      seen.add(t.id);
-      merged.push(t);
-      if (merged.length >= 12) break;
-    }
-    return merged;
-  }, [recentTracks, trendingSongs]);
+  // Build YouTube Music-style Quick Picks (up to 12 distinct tracks -> 3 slides × 4 compact rows)
+  const quickPickTracks = useMemo(
+    () => dedupeTracks([...recentTracks, ...trendingSongs], 12),
+    [recentTracks, trendingSongs]
+  );
 
   const openPlaylist = (pl) => {
     navigate(`/playlist/${pl.id}`);
