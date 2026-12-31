@@ -1,5 +1,20 @@
 import { useEffect, useState } from 'react';
-import { FaSignOutAlt, FaInfinity, FaTrash, FaSpotify, FaMusic, FaPen, FaCheck, FaDice, FaSlidersH, FaUndo } from 'react-icons/fa';
+import {
+  FaSignOutAlt,
+  FaInfinity,
+  FaTrash,
+  FaSpotify,
+  FaMusic,
+  FaPen,
+  FaCheck,
+  FaDice,
+  FaSlidersH,
+  FaUndo,
+  FaMobileAlt,
+  FaShareSquare,
+  FaPlusSquare,
+  FaSyncAlt,
+} from 'react-icons/fa';
 import { generateFunkyName, getOrCreateUserName } from '../utils/funkyName';
 import apiClient, { FALLBACK_COVER } from '../Spotify/Spotify';
 import { DEMO_PROFILE } from '../data/demoData';
@@ -19,6 +34,54 @@ const Profile = ({ demo, onSignOut }) => {
   const [editingName, setEditingName] = useState(false);
   const [draftName, setDraftName] = useState(info.name);
   const [clearedMsg, setClearedMsg] = useState('');
+  const [isInstalled, setIsInstalled] = useState(
+    () =>
+      window.matchMedia?.('(display-mode: standalone)').matches ||
+      window.navigator.standalone === true
+  );
+  const [installPrompt, setInstallPrompt] = useState(() => window.__vsInstallPrompt || null);
+  const [showInstallGuide, setShowInstallGuide] = useState(false);
+
+  const ua = window.navigator.userAgent || '';
+  const isIOS =
+    /iphone|ipad|ipod/i.test(ua) ||
+    (/macintosh/i.test(ua) && window.navigator.maxTouchPoints > 1);
+  const isMacSafari =
+    !isIOS && /macintosh/i.test(ua) && /safari/i.test(ua) && !/chrome|crios|chromium|edg|firefox/i.test(ua);
+
+  useEffect(() => {
+    const onReady = () => setInstallPrompt(window.__vsInstallPrompt || null);
+    const onDone = () => {
+      setInstallPrompt(null);
+      setIsInstalled(true);
+      setShowInstallGuide(false);
+    };
+    window.addEventListener('vs-install-ready', onReady);
+    window.addEventListener('vs-install-done', onDone);
+    return () => {
+      window.removeEventListener('vs-install-ready', onReady);
+      window.removeEventListener('vs-install-done', onDone);
+    };
+  }, []);
+
+  const handleAddToHomeScreen = async () => {
+    if (isInstalled) return;
+    if (installPrompt) {
+      installPrompt.prompt();
+      try {
+        const { outcome } = await installPrompt.userChoice;
+        if (outcome === 'accepted') {
+          setIsInstalled(true);
+          setShowInstallGuide(false);
+          flash('Added to Home Screen!');
+        }
+      } catch {}
+      window.__vsInstallPrompt = null;
+      setInstallPrompt(null);
+      return;
+    }
+    setShowInstallGuide((open) => !open);
+  };
 
   useEffect(() => {
     if (demo) return;
@@ -64,6 +127,13 @@ const Profile = ({ demo, onSignOut }) => {
   const clearLyricsOffsets = () => {
     localStorage.removeItem('vs_lyrics_offsets_v1');
     flash('Reset saved lyrics sync offsets.');
+  };
+
+  const refreshHomeDiscover = () => {
+    sessionStorage.removeItem('vs_home_discover_v1');
+    sessionStorage.removeItem('vs_home_discover_v2');
+    sessionStorage.removeItem('vs_home_discover_v3');
+    flash('Home shelves will refresh next time you open Library.');
   };
 
   return (
@@ -252,6 +322,77 @@ const Profile = ({ demo, onSignOut }) => {
             onClick={toggleAutoplay}
           >
             {autoplay ? 'ON' : 'OFF'}
+          </button>
+        </div>
+
+        <div className="profile-row">
+          <div>
+            <p className="profile-row-title">
+              <FaMobileAlt size={12} style={{ marginRight: 7, color: '#38bdf8' }} />
+              Add to Home Screen
+            </p>
+            <p className="profile-row-sub">
+              {isInstalled
+                ? 'Installed as an app on this device'
+                : 'Use VibeStream fullscreen like a native app'}
+            </p>
+          </div>
+          {isInstalled ? (
+            <span className="install-done-pill">
+              <FaCheck size={10} /> Installed
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="fav-play-all profile-install-btn"
+              onClick={handleAddToHomeScreen}
+            >
+              Add
+            </button>
+          )}
+        </div>
+
+        {showInstallGuide && !isInstalled && (
+          <div className="install-guide-box">
+            {isIOS ? (
+              <>
+                <p className="install-guide-title">Add on iPhone / iPad</p>
+                <p className="install-guide-step">
+                  1. Tap <FaShareSquare size={12} style={{ verticalAlign: -2, margin: '0 3px', color: '#7dd3fc' }} /> <strong>Share</strong> in Safari&apos;s toolbar
+                </p>
+                <p className="install-guide-step">
+                  2. Scroll &amp; tap <FaPlusSquare size={12} style={{ verticalAlign: -2, margin: '0 3px', color: '#6ee7b7' }} /> <strong>Add to Home Screen</strong>
+                </p>
+                <p className="install-guide-step">3. Tap <strong>Add</strong> in the top corner</p>
+              </>
+            ) : isMacSafari ? (
+              <>
+                <p className="install-guide-title">Add to Dock on Mac (Safari)</p>
+                <p className="install-guide-step">
+                  1. Click <strong>File</strong> in the top menu bar (or <FaShareSquare size={11} style={{ verticalAlign: -1, margin: '0 2px', color: '#7dd3fc' }} /> <strong>Share</strong>)
+                </p>
+                <p className="install-guide-step">
+                  2. Choose <strong>Add to Dock…</strong> → click <strong>Add</strong>
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="install-guide-title">Add on this browser</p>
+                <p className="install-guide-step">
+                  Click the <strong>install icon</strong> in your address bar, or open the menu (<strong>⋮</strong>) → <strong>Install app</strong> / <strong>Add to Home screen</strong>.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="profile-row">
+          <div>
+            <p className="profile-row-title">Refresh Home Shelves</p>
+            <p className="profile-row-sub">Fetch a fresh set of Quick Picks, Albums &amp; Trending</p>
+          </div>
+          <button type="button" className="compact-import-btn" onClick={refreshHomeDiscover}>
+            <FaSyncAlt size={10} /> Refresh
           </button>
         </div>
 

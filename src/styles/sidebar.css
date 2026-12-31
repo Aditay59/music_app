@@ -384,3 +384,46 @@
   color: var(--text-muted);
   line-height: 1;
 }
+
+.profile-install-btn {
+  padding: 7px 16px;
+  font-size: 0.78rem;
+}
+
+.install-done-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #6ee7b7;
+  background: rgba(29, 185, 84, 0.18);
+  border: 1px solid rgba(29, 185, 84, 0.45);
+  flex-shrink: 0;
+}
+
+.install-guide-box {
+  margin-top: -4px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.install-guide-title {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #e0f2fe;
+  margin-bottom: 2px;
+}
+
+.install-guide-step {
+  font-size: 0.76rem;
+  color: rgba(226, 232, 240, 0.85);
+  line-height: 1.4;
+}
