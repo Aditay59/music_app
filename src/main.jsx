@@ -13,6 +13,18 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// Capture Chromium/Android install prompt silently so Profile can trigger it on demand (no popup banner)
+window.__vsInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  window.__vsInstallPrompt = e;
+  window.dispatchEvent(new Event('vs-install-ready'));
+});
+window.addEventListener('appinstalled', () => {
+  window.__vsInstallPrompt = null;
+  window.dispatchEvent(new Event('vs-install-done'));
+});
+
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <App />
