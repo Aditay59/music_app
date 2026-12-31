@@ -109,7 +109,7 @@
 .card-like-btn {
   border: none;
   background: transparent;
-  color: #64748b;
+  color: #cbd5e1;
   cursor: pointer;
   padding: 3px;
   display: flex;
@@ -118,7 +118,7 @@
 }
 
 .card-like-btn:hover {
-  color: #f1f5f9;
+  color: #ffffff;
   transform: scale(1.12);
 }
 
@@ -200,13 +200,17 @@
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .search-section-title-group {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
   min-width: 0;
+  flex: 1;
 }
 
 .show-all-btn {
@@ -267,6 +271,11 @@
 .audius-pill {
   background: rgba(168, 85, 247, 0.22);
   color: #d8b4fe;
+}
+
+.local-pill {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
 }
 
 .album-pill {

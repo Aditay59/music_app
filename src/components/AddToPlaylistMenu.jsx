@@ -49,9 +49,10 @@ const AddToPlaylistMenu = ({ track, align = 'right' }) => {
     >
       <button
         type="button"
-        className="card-like-btn"
+        className="card-like-btn add-pl-trigger"
         onClick={() => setOpen((o) => !o)}
         title="Add to playlist"
+        aria-label="Add to playlist"
       >
         <FaPlus size={12} />
       </button>

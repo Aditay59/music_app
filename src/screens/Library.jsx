@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaPlay, FaMusic, FaPlus, FaChevronRight } from 'react-icons/fa';
-import apiClient, { FALLBACK_COVER, extractSpotifyError, isDemoMode } from '../Spotify/Spotify';
+import apiClient, { FALLBACK_COVER, extractSpotifyError, formatTime, isDemoMode } from '../Spotify/Spotify';
 import { fetchITunesAlbumTracks, searchITunesAlbums, searchITunesTracks } from '../services/itunesApi';
 import { fetchTrendingAudius } from '../services/audiusApi';
 import { getOrCreateUserName } from '../utils/funkyName';
@@ -11,7 +11,7 @@ import LocalFilesDrop from '../components/LocalFilesDrop';
 import '../styles/globalStyles.css';
 import '../styles/library.css';
 
-const DISCOVER_CACHE_KEY = 'vs_home_discover_v1';
+const DISCOVER_CACHE_KEY = 'vs_home_discover_v2';
 const DISCOVER_TTL_MS = 1000 * 60 * 15;
 
 const MOOD_TILES = [
@@ -68,6 +68,96 @@ function getGreeting() {
   return `${base}, ${savedName}`;
 }
 
+const TrackSlideCarousel = ({ tracks, queueLabel, onPlay, perSlide = 4 }) => {
+  const [activeSlide, setActiveSlide] = useState(0);
+  const carouselRef = useRef(null);
+
+  const slides = useMemo(() => {
+    const chunks = [];
+    for (let i = 0; i < tracks.length; i += perSlide) {
+      chunks.push(tracks.slice(i, i + perSlide));
+    }
+    return chunks;
+  }, [tracks, perSlide]);
+
+  const handleScroll = () => {
+    const el = carouselRef.current;
+    if (!el || !slides.length) return;
+    const step = el.clientWidth || 1;
+    const idx = Math.max(0, Math.min(slides.length - 1, Math.round(el.scrollLeft / step)));
+    if (idx !== activeSlide) setActiveSlide(idx);
+  };
+
+  const scrollToSlide = (idx) => {
+    const el = carouselRef.current;
+    if (!el) return;
+    const step = el.clientWidth || 1;
+    el.scrollTo({ left: idx * step, behavior: 'smooth' });
+    setActiveSlide(idx);
+  };
+
+  if (!slides.length) return null;
+
+  return (
+    <>
+      <div ref={carouselRef} className="qp-carousel" onScroll={handleScroll}>
+        {slides.map((slide, sIdx) => (
+          <div key={sIdx} className="qp-slide">
+            {slide.map((t, rIdx) => {
+              const globalIdx = sIdx * perSlide + rIdx;
+              const durSec = (t.full_duration_ms || t.duration_ms || 0) / 1000;
+              return (
+                <div
+                  key={t.id || globalIdx}
+                  className="qp-row"
+                  onClick={() => onPlay(tracks, globalIdx, queueLabel)}
+                >
+                  <div className="qp-thumb-wrap">
+                    <img
+                      src={t.album?.images?.[0]?.url || FALLBACK_COVER}
+                      alt={t.name}
+                      className="qp-thumb"
+                      onError={(e) => {
+                        e.currentTarget.src = FALLBACK_COVER;
+                      }}
+                    />
+                    <span className="qp-thumb-play" aria-hidden="true">
+                      <FaPlay size={12} style={{ marginLeft: 2 }} />
+                    </span>
+                  </div>
+                  <div className="qp-meta">
+                    <p className="qp-title">{t.name}</p>
+                    <p className="qp-artist">
+                      {(t.artists || []).map((a) => a.name).join(', ')}
+                    </p>
+                  </div>
+                  {durSec > 0 && (
+                    <span className="qp-duration">{formatTime(durSec)}</span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ))}
+      </div>
+      {slides.length > 1 && (
+        <div className="qp-dots" role="tablist" aria-label={`${queueLabel} slides`}>
+          {slides.map((_, idx) => (
+            <button
+              key={idx}
+              type="button"
+              className={`qp-dot ${activeSlide === idx ? 'active' : ''}`}
+              onClick={() => scrollToSlide(idx)}
+              aria-label={`Slide ${idx + 1}`}
+              aria-selected={activeSlide === idx}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  );
+};
+
 const Library = ({ onSwitchToFree }) => {
   const navigate = useNavigate();
   const { playTracks } = usePlayer();
@@ -104,7 +194,7 @@ const Library = ({ onSwitchToFree }) => {
 
     let cancelled = false;
     Promise.allSettled([
-      searchITunesTracks('trending hits 2025', 10),
+      searchITunesTracks('trending hits 2025', 15),
       searchITunesAlbums('Arijit Singh The Weeknd', 10),
       fetchTrendingAudius(10),
     ]).then(([sRes, aRes, auRes]) => {
@@ -187,6 +277,19 @@ const Library = ({ onSwitchToFree }) => {
 
   const playlists = free ? localPlaylists : spotifyPlaylists;
   const recentTracks = free ? localRecent : spotifyRecent;
+
+  // Build YouTube Music-style Quick Picks (up to 12 tracks -> 3 slides × 4 compact rows)
+  const quickPickTracks = useMemo(() => {
+    const seen = new Set();
+    const merged = [];
+    for (const t of [...recentTracks, ...trendingSongs]) {
+      if (!t?.id || seen.has(t.id)) continue;
+      seen.add(t.id);
+      merged.push(t);
+      if (merged.length >= 12) break;
+    }
+    return merged;
+  }, [recentTracks, trendingSongs]);
 
   const openPlaylist = (pl) => {
     navigate(`/playlist/${pl.id}`);
@@ -290,6 +393,26 @@ const Library = ({ onSwitchToFree }) => {
         </div>
       )}
 
+      {free && quickPickTracks.length > 0 && (
+        <section className="lib-section">
+          <div className="shelf-head">
+            <h2 className="section-label" style={{ marginBottom: 0 }}>Quick Picks</h2>
+            <button
+              type="button"
+              className="shelf-more-btn"
+              onClick={() => playQuickTrack(quickPickTracks, 0, 'Quick Picks')}
+            >
+              Play all <FaPlay size={9} style={{ marginLeft: 2 }} />
+            </button>
+          </div>
+          <TrackSlideCarousel
+            tracks={quickPickTracks}
+            queueLabel="Quick Picks"
+            onPlay={playQuickTrack}
+          />
+        </section>
+      )}
+
       <section className="lib-section">
         <h2 className="section-label">Your Playlists</h2>
         {loading || (free && seeding && playlists.length === 0) ? (
@@ -361,34 +484,21 @@ const Library = ({ onSwitchToFree }) => {
 
       {recentTracks.length > 0 && (
         <section className="lib-section">
-          <h2 className="section-label">Jump Back In</h2>
-          <div className="quick-picks-grid">
-            {recentTracks.map((t, i) => (
-              <div
-                key={t.id || i}
-                className="quick-pick-card"
-                onClick={() => playQuickTrack(recentTracks, i, 'Recently Played')}
-              >
-                <img
-                  src={t.album?.images?.[0]?.url || FALLBACK_COVER}
-                  alt={t.name}
-                  className="quick-pick-img"
-                  onError={(e) => {
-                    e.currentTarget.src = FALLBACK_COVER;
-                  }}
-                />
-                <div className="quick-pick-text">
-                  <p className="quick-pick-title">{t.name}</p>
-                  <p className="quick-pick-artist">
-                    {(t.artists || []).map((a) => a.name).join(', ')}
-                  </p>
-                </div>
-                <span className="quick-pick-play">
-                  <FaPlay size={11} style={{ marginLeft: 2 }} />
-                </span>
-              </div>
-            ))}
+          <div className="shelf-head">
+            <h2 className="section-label" style={{ marginBottom: 0 }}>Jump Back In</h2>
+            <button
+              type="button"
+              className="shelf-more-btn"
+              onClick={() => playQuickTrack(recentTracks, 0, 'Recently Played')}
+            >
+              Play all <FaPlay size={9} style={{ marginLeft: 2 }} />
+            </button>
           </div>
+          <TrackSlideCarousel
+            tracks={recentTracks}
+            queueLabel="Recently Played"
+            onPlay={playQuickTrack}
+          />
         </section>
       )}
 

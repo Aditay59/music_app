@@ -34,6 +34,17 @@ import '../styles/globalStyles.css';
 import '../styles/player.css';
 import '../styles/mobileplayer.css';
 
+function supportsSoftwareVolume() {
+  if (typeof Audio === 'undefined') return true;
+  try {
+    const test = new Audio();
+    test.volume = 0.5;
+    return Math.abs(test.volume - 0.5) < 0.05;
+  } catch {
+    return false;
+  }
+}
+
 function useIsMobile(breakpoint = 720) {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= breakpoint : false
@@ -81,6 +92,7 @@ const Player = () => {
   const [loading, setLoading] = useState(false);
   const [sheet, setSheet] = useState(null); // null | 'lyrics' | 'queue' | 'more'
   const [showVolume, setShowVolume] = useState(false);
+  const [canSetVolume] = useState(() => supportsSoftwareVolume());
   const volumeWrapRef = useRef(null);
 
   useEffect(() => {
@@ -336,9 +348,9 @@ const Player = () => {
           </button>
         </div>
 
-        {/* Bottom Sheet Bar: Lyrics · Up Next · More · Volume */}
+        {/* Bottom Sheet Bar: Lyrics · Up Next · More · Volume/Mute */}
         <div className="mnp-bottom-bar" ref={volumeWrapRef}>
-          {showVolume && (
+          {canSetVolume && showVolume && (
             <div className="mnp-volume-popover" role="dialog" aria-label="Volume control">
               <button
                 type="button"
@@ -394,10 +406,14 @@ const Player = () => {
           </button>
           <button
             type="button"
-            className={`mnp-tab-btn ${showVolume ? 'active' : ''}`}
-            onClick={() => setShowVolume((v) => !v)}
-            aria-label="Volume"
-            aria-expanded={showVolume}
+            className={`mnp-tab-btn ${(canSetVolume ? showVolume : isMuted || volume === 0) ? 'active' : ''}`}
+            onClick={() => {
+              // On iOS Safari/PWA, audio.volume is locked by hardware — tap toggles real audio.muted directly!
+              if (canSetVolume) setShowVolume((v) => !v);
+              else toggleMute();
+            }}
+            aria-label={canSetVolume ? 'Volume' : isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+            aria-expanded={canSetVolume ? showVolume : undefined}
           >
             {isMuted || volume === 0 ? <IoMdVolumeOff size={18} /> : <IoMdVolumeHigh size={18} />}
           </button>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FaSearch, FaPlay, FaTimes, FaHeart, FaRegHeart } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, extractSpotifyError, formatTime, isDemoMode } from '../Spotify/Spotify';
@@ -10,6 +10,7 @@ import {
   searchITunesTracks,
 } from '../services/itunesApi';
 import { fetchTrendingAudius, searchAudiusTracks } from '../services/audiusApi';
+import { useLocalLibrary } from '../context/LocalLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
 import '../styles/globalStyles.css';
@@ -23,6 +24,7 @@ const Search = ({ onSwitchToFree }) => {
   const location = useLocation();
   const inputRef = useRef(null);
   const { playTracks, isLiked, toggleLike } = usePlayer();
+  const { playlists: localPlaylists } = useLocalLibrary();
   const free = isDemoMode();
 
   const [query, setQuery] = useState(() => location.state?.q || '');
@@ -46,6 +48,25 @@ const Search = ({ onSwitchToFree }) => {
   const [expanded, setExpanded] = useState({ songs: false, albums: false, audius: false });
   const [loadingMore, setLoadingMore] = useState({ songs: false, albums: false, audius: false });
   const [fetchedMore, setFetchedMore] = useState({ songs: false, albums: false, audius: false });
+
+  // Instant offline search across all uploaded local MP3/M4A/FLAC songs stored in IndexedDB
+  const localMatches = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const seen = new Set();
+    const hits = [];
+    for (const pl of localPlaylists || []) {
+      for (const t of pl.tracks || []) {
+        if (t?.source !== 'local' || !t.id || seen.has(t.id)) continue;
+        const hay = `${t.name || ''} ${(t.artists || []).map((a) => a.name).join(' ')} ${t.album?.name || ''}`.toLowerCase();
+        if (hay.includes(q)) {
+          seen.add(t.id);
+          hits.push(t);
+        }
+      }
+    }
+    return hits;
+  }, [query, localPlaylists]);
   const [recent, setRecent] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
@@ -317,6 +338,7 @@ const Search = ({ onSwitchToFree }) => {
   const renderCard = (track, idx, list) => {
     const liked = isLiked(track.id);
     const isAudius = track.source === 'audius';
+    const isLocal = track.source === 'local';
 
     return (
       <div
@@ -361,7 +383,9 @@ const Search = ({ onSwitchToFree }) => {
         </div>
         <div className="card-footer">
           <span>
-            {isAudius ? (
+            {isLocal ? (
+              <span className="source-pill-badge local-pill">Local Full</span>
+            ) : isAudius ? (
               <span className="source-pill-badge audius-pill">Full Song</span>
             ) : free ? (
               <span className="source-pill-badge preview-pill">30s Preview</span>
@@ -380,7 +404,7 @@ const Search = ({ onSwitchToFree }) => {
   };
 
   const hasAnyResults = free
-    ? audiusTracks.length > 0 || itunesTracks.length > 0 || albums.length > 0
+    ? localMatches.length > 0 || audiusTracks.length > 0 || itunesTracks.length > 0 || albums.length > 0
     : spotifyTracks.length > 0 || albums.length > 0;
 
   return (
@@ -551,6 +575,20 @@ const Search = ({ onSwitchToFree }) => {
         </div>
       ) : free ? (
         <>
+          {localMatches.length > 0 && (
+            <section className="lib-section">
+              <div className="search-section-head">
+                <div className="search-section-title-group">
+                  <h2 className="section-label" style={{ marginBottom: 0 }}>Your Local Library</h2>
+                  <span className="source-pill-badge local-pill">FULL · OFFLINE</span>
+                </div>
+              </div>
+              <div className="result-wrapper">
+                {localMatches.map((t, i) => renderCard(t, i, localMatches))}
+              </div>
+            </section>
+          )}
+
           {itunesTracks.length > 0 && (() => {
             const visibleSongs = expanded.songs ? itunesTracks : itunesTracks.slice(0, 8);
             return (
@@ -616,9 +654,9 @@ const Search = ({ onSwitchToFree }) => {
                 <div className="search-section-head">
                   <div className="search-section-title-group">
                     <h2 className="section-label" style={{ marginBottom: 0 }}>
-                      {query ? 'Audius' : 'Trending Full Tracks'}
+                      {query ? 'Audius' : 'Trending Full'}
                     </h2>
-                    <span className="source-pill-badge audius-pill">FULL SONGS · FREE</span>
+                    <span className="source-pill-badge audius-pill">FULL · FREE</span>
                   </div>
                   {(audiusTracks.length > 6 || query || activeMood) && (
                     <button

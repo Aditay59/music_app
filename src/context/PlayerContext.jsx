@@ -380,7 +380,14 @@ export const PlayerProvider = ({ children }) => {
   }, [handleNext, currentTrack?.source]);
 
   useEffect(() => {
-    audioRef.current.volume = isMuted ? 0 : volume;
+    const audio = audioRef.current;
+    const shouldMute = isMuted || volume === 0;
+    audio.muted = shouldMute;
+    try {
+      audio.volume = shouldMute ? 0 : volume;
+    } catch {
+      // iOS Safari treats audio.volume as read-only; audio.muted handles mute cleanly!
+    }
     localStorage.setItem('vs_volume', String(volume));
   }, [volume, isMuted]);
 
