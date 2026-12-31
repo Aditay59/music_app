@@ -98,19 +98,173 @@
   margin-top: 1px;
 }
 
-/* Center the Vinyl Player cleanly inside the mobile hero viewport */
+/* Clean square album art hero for mobile player with ambient glow & swipe-to-skip */
 .mnp-hero {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 14px;
   width: 100%;
-  padding: 10px 0;
+  padding: 12px 6px 14px;
   min-height: 0;
 }
 
-.mnp-hero .progress-circle {
-  margin: 0 auto;
+.mnp-artwork-stage {
+  position: relative;
+  width: min(100%, 332px);
+  max-height: calc(100% - 26px);
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mnp-art-glow {
+  position: absolute;
+  inset: 8%;
+  border-radius: 26px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(36px) saturate(1.7);
+  opacity: 0.42;
+  transform: scale(1.04);
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+
+.mnp-artwork-stage.playing .mnp-art-glow {
+  animation: mnpGlowPulse 4.6s ease-in-out infinite;
+}
+
+.mnp-artwork-stage.paused .mnp-art-glow {
+  opacity: 0.18;
+  transform: scale(0.9);
+}
+
+@keyframes mnpGlowPulse {
+  0%, 100% {
+    opacity: 0.42;
+    transform: scale(1.04);
+  }
+  50% {
+    opacity: 0.62;
+    transform: scale(1.13);
+  }
+}
+
+.mnp-artwork-wrap {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 20px;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.65);
+  box-shadow:
+    0 24px 56px rgba(0, 0, 0, 0.56),
+    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transform-origin: center;
+  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.36s ease;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: pan-y;
+}
+
+.mnp-artwork-wrap.swiping {
+  transition: none;
+}
+
+.mnp-artwork-wrap.playing {
+  transform: scale(1);
+}
+
+.mnp-artwork-wrap.paused {
+  transform: scale(0.92);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
+}
+
+.mnp-artwork-wrap:active:not(.swiping) {
+  transform: scale(0.96);
+}
+
+.mnp-artwork-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mnp-art-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.03) 34%,
+    rgba(0, 0, 0, 0) 58%,
+    rgba(0, 0, 0, 0.26) 100%
+  );
+}
+
+.mnp-art-paused-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: rgba(10, 14, 22, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.mnp-art-reflection {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: calc(100% + 2px);
+  height: 46px;
+  border-radius: 18px;
+  background-size: cover;
+  background-position: center bottom;
+  transform: scaleY(-1);
+  filter: blur(8px) saturate(1.35);
+  opacity: 0.34;
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 92%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0) 92%);
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.38s ease, transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.mnp-art-reflection.paused {
+  opacity: 0.14;
+  transform: scaleY(-0.88) scaleX(0.92);
+}
+
+.mnp-art-hint {
+  font-size: 0.68rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: rgba(226, 232, 240, 0.42);
+  margin: 0;
+  pointer-events: none;
 }
 
 .mnp-meta-row {

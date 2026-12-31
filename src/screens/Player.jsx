@@ -94,6 +94,51 @@ const Player = () => {
   const [showVolume, setShowVolume] = useState(false);
   const [canSetVolume] = useState(() => supportsSoftwareVolume());
   const volumeWrapRef = useRef(null);
+  const [artDragX, setArtDragX] = useState(0);
+  const [artSwiping, setArtSwiping] = useState(false);
+  const artTouchRef = useRef({ x: 0, y: 0, moved: false, locked: false });
+
+  const handleArtTouchStart = (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    artTouchRef.current = { x: t.clientX, y: t.clientY, moved: false, locked: false };
+    setArtSwiping(true);
+  };
+
+  const handleArtTouchMove = (e) => {
+    const t = e.touches?.[0];
+    if (!t) return;
+    const dx = t.clientX - artTouchRef.current.x;
+    const dy = t.clientY - artTouchRef.current.y;
+    if (!artTouchRef.current.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      artTouchRef.current.locked = true;
+      artTouchRef.current.isHorizontal = Math.abs(dx) > Math.abs(dy);
+    }
+    if (artTouchRef.current.isHorizontal) {
+      artTouchRef.current.moved = true;
+      const damped = Math.max(-140, Math.min(140, dx * 0.85));
+      setArtDragX(damped);
+    }
+  };
+
+  const handleArtTouchEnd = () => {
+    const dx = artDragX;
+    setArtSwiping(false);
+    setArtDragX(0);
+    if (artTouchRef.current.isHorizontal) {
+      if (dx < -60) handleNext(false);
+      else if (dx > 60) handlePrev();
+    }
+  };
+
+  const handleArtClick = () => {
+    if (artTouchRef.current.moved) {
+      artTouchRef.current.moved = false;
+      artTouchRef.current.isHorizontal = false;
+      return;
+    }
+    togglePlay();
+  };
 
   useEffect(() => {
     if (!showVolume) return;
@@ -211,18 +256,52 @@ const Player = () => {
           </div>
         </div>
 
-        {/* Center Hero Vinyl */}
+        {/* Center Hero Album Art (ambient glow + swipe Prev/Next + tap play/pause) */}
         <div className="mnp-hero">
-          <ProgressCircle
-            percentage={pct}
-            duration={duration}
-            isPlaying={isPlaying}
-            isLoading={isLoading}
-            image={cover}
-            size={252}
-            onSeek={seekTo}
-            onTogglePlay={togglePlay}
-          />
+          <div className={`mnp-artwork-stage ${isPlaying ? 'playing' : 'paused'}`}>
+            <div
+              className="mnp-art-glow"
+              style={{ backgroundImage: `url("${cover}")` }}
+              aria-hidden="true"
+            />
+            <button
+              type="button"
+              className={`mnp-artwork-wrap ${isPlaying ? 'playing' : 'paused'} ${artSwiping ? 'swiping' : ''}`}
+              style={
+                artDragX !== 0
+                  ? { transform: `translate3d(${artDragX}px, 0, 0) rotate(${artDragX * 0.04}deg) scale(${isPlaying ? 0.98 : 0.92})` }
+                  : undefined
+              }
+              onClick={handleArtClick}
+              onTouchStart={handleArtTouchStart}
+              onTouchMove={handleArtTouchMove}
+              onTouchEnd={handleArtTouchEnd}
+              onTouchCancel={handleArtTouchEnd}
+              aria-label={isPlaying ? 'Pause' : 'Play'}
+            >
+              <img
+                src={cover}
+                alt={currentTrack.name}
+                className="mnp-artwork-img"
+                draggable={false}
+                onError={(e) => {
+                  e.currentTarget.src = FALLBACK_COVER;
+                }}
+              />
+              <span className="mnp-art-sheen" aria-hidden="true" />
+              {!isPlaying && (
+                <span className="mnp-art-paused-badge" aria-hidden="true">
+                  <IoMdPlay size={28} style={{ marginLeft: 3 }} />
+                </span>
+              )}
+            </button>
+            <div
+              className={`mnp-art-reflection ${isPlaying ? 'playing' : 'paused'}`}
+              style={{ backgroundImage: `url("${cover}")` }}
+              aria-hidden="true"
+            />
+          </div>
+          <p className="mnp-art-hint">Swipe to skip · Tap to {isPlaying ? 'pause' : 'play'}</p>
         </div>
 
         {/* Title + Artist + Heart */}
