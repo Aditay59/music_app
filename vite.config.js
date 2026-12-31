@@ -1,7 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// host: true exposes both 127.0.0.1 (for Spotify PKCE redirect) and your LAN IP for phone testing.
+// Standard desktop dev URL: http://localhost:5173/ (required for official YouTube music embeds;
+// raw IPv4 origins like 127.0.0.1 or LAN IPs trigger YouTube UNPLAYABLE/Error 150 on licensed tracks).
+// host: true keeps LAN access available for mobile UI testing while localhost handles YouTube embeds.
 // Local /api/* proxies prevent iOS Safari Universal Links & strip Apple's HSTS/attachment headers!
 function configureAppleProxy(proxy) {
   proxy.on('proxyReq', (proxyReq) => {

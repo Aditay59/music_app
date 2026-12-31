@@ -9,6 +9,7 @@ import AlbumDetail from './AlbumDetail';
 import Profile from './Profile';
 import Sidebar from '../components/Sidebar';
 import MiniPlayer from '../components/MiniPlayer';
+import YouTubeFallbackModal from '../components/YouTubeFallbackModal';
 import Login from '../auth/Login';
 import { LocalLibraryProvider } from '../context/LocalLibraryContext';
 import { PlayerProvider, usePlayer } from '../context/PlayerContext';
@@ -139,6 +140,7 @@ const AppShell = ({ freeMode, onSignOut, onSwitchToFree }) => {
           </div>
         </div>
       )}
+      <YouTubeFallbackModal />
     </div>
   );
 };

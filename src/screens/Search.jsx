@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { FaSearch, FaPlay, FaTimes, FaHeart, FaRegHeart } from 'react-icons/fa';
+import { FaSearch, FaPlay, FaTimes, FaHeart, FaRegHeart, FaYoutube } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, extractSpotifyError, formatTime, isDemoMode } from '../Spotify/Spotify';
 import {
   fetchITunesAlbumTracks,
@@ -10,6 +10,8 @@ import {
   searchITunesTracks,
 } from '../services/itunesApi';
 import { fetchTrendingAudius, searchAudiusTracks } from '../services/audiusApi';
+import { hasYouTubeKey, searchYouTubeCandidates } from '../services/youtubeApi';
+import { dedupeTracks, hasCatalogTitleMatch } from '../services/songMatcher';
 import { useLocalLibrary } from '../context/LocalLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
@@ -23,7 +25,7 @@ const Search = ({ onSwitchToFree }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const inputRef = useRef(null);
-  const { playTracks, isLiked, toggleLike } = usePlayer();
+  const { playTracks, isLiked, toggleLike, openYouTubeFull } = usePlayer();
   const { playlists: localPlaylists } = useLocalLibrary();
   const free = isDemoMode();
 
@@ -43,6 +45,11 @@ const Search = ({ onSwitchToFree }) => {
   const [itunesTracks, setItunesTracks] = useState([]);
   const [albums, setAlbums] = useState([]);
   const [spotifyTracks, setSpotifyTracks] = useState([]);
+  const [ytResults, setYtResults] = useState([]);
+  const [ytLoading, setYtLoading] = useState(false);
+  const [ytError, setYtError] = useState('');
+  const [ytSearchedFor, setYtSearchedFor] = useState('');
+  const [activeTab, setActiveTab] = useState('all'); // 'all' | 'songs' | 'albums' | 'audius' | 'youtube'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [expanded, setExpanded] = useState({ songs: false, albums: false, audius: false });
@@ -98,11 +105,32 @@ const Search = ({ onSwitchToFree }) => {
     localStorage.removeItem(RECENT_KEY);
   };
 
+  const runYouTubeSearch = async (rawQuery) => {
+    const q = String(rawQuery ?? query).trim();
+    if (!q || !hasYouTubeKey()) return;
+    setYtLoading(true);
+    setYtError('');
+    setYtSearchedFor(q);
+    try {
+      const items = await searchYouTubeCandidates(q, { maxResults: 15 });
+      setYtResults(items);
+    } catch (err) {
+      setYtResults([]);
+      setYtError(err?.message || 'Could not search YouTube right now.');
+    } finally {
+      setYtLoading(false);
+    }
+  };
+
   useEffect(() => {
     const trimmed = query.trim();
     let cancelled = false;
     setExpanded({ songs: false, albums: false, audius: false });
     setFetchedMore({ songs: false, albums: false, audius: false });
+    setYtResults([]);
+    setYtError('');
+    setYtSearchedFor('');
+    setActiveTab('all');
 
     if (!trimmed) {
       setSpotifyTracks([]);
@@ -121,9 +149,9 @@ const Search = ({ onSwitchToFree }) => {
         ])
           .then(([itRes, alRes, auRes]) => {
             if (cancelled) return;
-            setItunesTracks(itRes.status === 'fulfilled' ? itRes.value : []);
+            setItunesTracks(dedupeTracks(itRes.status === 'fulfilled' ? itRes.value : []));
             setAlbums(alRes.status === 'fulfilled' ? alRes.value : []);
-            setAudiusTracks(auRes.status === 'fulfilled' ? auRes.value : []);
+            setAudiusTracks(dedupeTracks(auRes.status === 'fulfilled' ? auRes.value : []));
           })
           .finally(() => {
             if (!cancelled) setLoading(false);
@@ -142,8 +170,8 @@ const Search = ({ onSwitchToFree }) => {
         ])
           .then(([itRes, auRes]) => {
             if (cancelled) return;
-            setItunesTracks(itRes.status === 'fulfilled' ? itRes.value : []);
-            setAudiusTracks(auRes.status === 'fulfilled' ? auRes.value : []);
+            setItunesTracks(dedupeTracks(itRes.status === 'fulfilled' ? itRes.value : []));
+            setAudiusTracks(dedupeTracks(auRes.status === 'fulfilled' ? auRes.value : []));
           })
           .finally(() => {
             if (!cancelled) setLoading(false);
@@ -170,9 +198,17 @@ const Search = ({ onSwitchToFree }) => {
           ]);
           if (cancelled) return;
 
-          setItunesTracks(itRes.status === 'fulfilled' ? itRes.value : []);
-          setAlbums(alRes.status === 'fulfilled' ? alRes.value : []);
-          setAudiusTracks(auRes.status === 'fulfilled' ? auRes.value : []);
+          const nextItunes = dedupeTracks(itRes.status === 'fulfilled' ? itRes.value : []);
+          const nextAlbums = alRes.status === 'fulfilled' ? alRes.value : [];
+          const nextAudius = dedupeTracks(auRes.status === 'fulfilled' ? auRes.value : []);
+          setItunesTracks(nextItunes);
+          setAlbums(nextAlbums);
+          setAudiusTracks(nextAudius);
+          // Auto-search YouTube when catalog has ZERO results OR none of them genuinely match the title (e.g. "hood talk" vs "HOOD 06")
+          const matchedCatalog = hasCatalogTitleMatch(trimmed, [...nextItunes, ...nextAudius]);
+          if (!matchedCatalog && hasYouTubeKey()) {
+            runYouTubeSearch(trimmed);
+          }
 
           if (itRes.status === 'rejected' && alRes.status === 'rejected' && auRes.status === 'rejected') {
             throw itRes.reason;
@@ -326,7 +362,7 @@ const Search = ({ onSwitchToFree }) => {
         <span>
           {[
             album.release_date?.slice(0, 4),
-            album.trackCount ? `${album.trackCount} songs` : '',
+            album.trackCount ? `${album.trackCount} ${album.trackCount === 1 ? 'song' : 'songs'}` : '',
           ]
             .filter(Boolean)
             .join(' · ') || '—'}
@@ -388,7 +424,9 @@ const Search = ({ onSwitchToFree }) => {
             ) : isAudius ? (
               <span className="source-pill-badge audius-pill">Full Song</span>
             ) : free ? (
-              <span className="source-pill-badge preview-pill">30s Preview</span>
+              <span className="source-pill-badge preview-pill">
+                {hasYouTubeKey() ? 'Full Auto' : '30s Preview'}
+              </span>
             ) : (
               track?.album?.release_date?.slice(0, 4) || track?.genre || ''
             )}
@@ -404,7 +442,7 @@ const Search = ({ onSwitchToFree }) => {
   };
 
   const hasAnyResults = free
-    ? localMatches.length > 0 || audiusTracks.length > 0 || itunesTracks.length > 0 || albums.length > 0
+    ? localMatches.length > 0 || audiusTracks.length > 0 || itunesTracks.length > 0 || albums.length > 0 || ytResults.length > 0 || ytLoading
     : spotifyTracks.length > 0 || albums.length > 0;
 
   return (
@@ -425,6 +463,9 @@ const Search = ({ onSwitchToFree }) => {
         onSubmit={(e) => {
           e.preventDefault();
           inputRef.current?.blur();
+          if (free && query.trim().length >= 2 && hasYouTubeKey()) {
+            runYouTubeSearch(query);
+          }
         }}
       >
         <FaSearch className="search-icon" size={15} />
@@ -572,10 +613,125 @@ const Search = ({ onSwitchToFree }) => {
         <div className="empty-state">
           <FaSearch size={30} />
           <p>{query ? `No tracks found for "${query}"` : 'Type a song or artist name'}</p>
+          {free && query.trim().length >= 2 && hasYouTubeKey() && (
+            <button
+              type="button"
+              className="yt-search-btn"
+              onClick={() => runYouTubeSearch(query)}
+              disabled={ytLoading}
+            >
+              <FaYoutube size={14} /> {ytLoading ? 'Searching YouTube…' : 'Search YouTube'}
+            </button>
+          )}
         </div>
       ) : free ? (
         <>
-          {localMatches.length > 0 && (
+          {query.trim().length >= 2 && (
+            <div className="search-filter-tabs" role="tablist" aria-label="Filter results">
+              {[
+                { key: 'all', label: 'All' },
+                ...(hasYouTubeKey() ? [{ key: 'youtube', label: 'YouTube' }] : []),
+                { key: 'songs', label: 'Songs' },
+                { key: 'albums', label: 'Albums' },
+                { key: 'audius', label: 'Audius' },
+              ].map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.key}
+                  className={`search-filter-tab ${activeTab === tab.key ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveTab(tab.key);
+                    if (tab.key === 'youtube' && ytSearchedFor !== query.trim() && !ytLoading) {
+                      runYouTubeSearch(query);
+                    }
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {(activeTab === 'all' || activeTab === 'youtube') && query.trim().length >= 2 && hasYouTubeKey() && (ytResults.length > 0 || ytLoading || ytError || ytSearchedFor !== query.trim()) && (
+            <section className="lib-section">
+              <div className="search-section-head">
+                <div className="search-section-title-group">
+                  <h2 className="section-label" style={{ marginBottom: 0 }}>YouTube</h2>
+                  <span className="source-pill-badge yt-pill">FULL · VIDEO</span>
+                </div>
+                {ytSearchedFor !== query.trim() && !ytLoading && (
+                  <button
+                    type="button"
+                    className="yt-search-btn"
+                    onClick={() => runYouTubeSearch(query)}
+                  >
+                    <FaYoutube size={13} /> Search YouTube
+                  </button>
+                )}
+              </div>
+              {ytLoading ? (
+                <div className="result-wrapper">
+                  {Array.from({ length: 4 }).map((_, i) => (
+                    <div key={i} className="song-container skeleton-card">
+                      <div className="skeleton skeleton-img" />
+                      <div className="skeleton skeleton-line" />
+                      <div className="skeleton skeleton-line short" />
+                    </div>
+                  ))}
+                </div>
+              ) : ytError ? (
+                <p style={{ fontSize: '0.8rem', color: '#fda4af' }}>{ytError}</p>
+              ) : ytResults.length > 0 ? (
+                <div className="result-wrapper">
+                  {ytResults.slice(0, activeTab === 'youtube' ? 10 : 8).map((item, idx) => (
+                    <div
+                      key={item.videoId}
+                      className="song-container"
+                      onClick={() =>
+                        openYouTubeFull(
+                          {
+                            id: `yt_${item.videoId}`,
+                            videoId: item.videoId,
+                            name: item.title,
+                            artists: [{ name: item.channelTitle || 'YouTube' }],
+                            album: { name: 'YouTube', images: [{ url: item.thumbnail || FALLBACK_COVER }] },
+                            duration_ms: item.durationSec ? item.durationSec * 1000 : 180000,
+                            full_duration_ms: item.durationSec ? item.durationSec * 1000 : 180000,
+                            source: 'youtube',
+                          },
+                          { candidates: ytResults, initialIndex: idx }
+                        )
+                      }
+                    >
+                      <div className="playlist-img-wrap">
+                        <img
+                          src={item.thumbnail || FALLBACK_COVER}
+                          alt={item.title}
+                          className="playlist-img"
+                          onError={(e) => {
+                            e.currentTarget.src = FALLBACK_COVER;
+                          }}
+                        />
+                        <div className="playlist-play-fab">
+                          <FaPlay size={15} style={{ marginLeft: 2 }} />
+                        </div>
+                      </div>
+                      <p className="playlist-title">{item.title}</p>
+                      <p className="playlist-subtitle">{item.channelTitle}</p>
+                      <div className="card-footer">
+                        <span className="source-pill-badge yt-pill">Full Video</span>
+                        <span>{item.durationSec > 0 ? formatTime(item.durationSec) : <FaYoutube size={13} color="#ff6b6b" />}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
+            </section>
+          )}
+
+          {activeTab === 'all' && localMatches.length > 0 && (
             <section className="lib-section">
               <div className="search-section-head">
                 <div className="search-section-title-group">
@@ -589,8 +745,8 @@ const Search = ({ onSwitchToFree }) => {
             </section>
           )}
 
-          {itunesTracks.length > 0 && (() => {
-            const visibleSongs = expanded.songs ? itunesTracks : itunesTracks.slice(0, 8);
+          {(activeTab === 'all' || activeTab === 'songs') && itunesTracks.length > 0 && (() => {
+            const visibleSongs = activeTab === 'songs' || expanded.songs ? itunesTracks : itunesTracks.slice(0, 8);
             return (
               <section className="lib-section">
                 <div className="search-section-head">
@@ -598,9 +754,11 @@ const Search = ({ onSwitchToFree }) => {
                     <h2 className="section-label" style={{ marginBottom: 0 }}>
                       {query ? 'Songs' : 'Discover'}
                     </h2>
-                    <span className="source-pill-badge preview-pill">30s PREVIEW</span>
+                    {!hasYouTubeKey() && (
+                      <span className="source-pill-badge preview-pill">30s PREVIEW</span>
+                    )}
                   </div>
-                  {(itunesTracks.length > 8 || query || activeMood) && (
+                  {(itunesTracks.length > 8 || query || activeMood) && activeTab === 'all' && (
                     <button
                       type="button"
                       className={`show-all-btn ${loadingMore.songs ? 'is-loading' : ''}`}
@@ -619,8 +777,8 @@ const Search = ({ onSwitchToFree }) => {
             );
           })()}
 
-          {albums.length > 0 && (() => {
-            const visibleAlbums = expanded.albums ? albums : albums.slice(0, 6);
+          {(activeTab === 'all' || activeTab === 'albums') && albums.length > 0 && (() => {
+            const visibleAlbums = activeTab === 'albums' || expanded.albums ? albums : albums.slice(0, 6);
             return (
               <section className="lib-section">
                 <div className="search-section-head">
@@ -628,7 +786,7 @@ const Search = ({ onSwitchToFree }) => {
                     <h2 className="section-label" style={{ marginBottom: 0 }}>Albums</h2>
                     <span className="source-pill-badge album-pill">FULL TRACKLIST</span>
                   </div>
-                  {(albums.length > 6 || query || activeMood) && (
+                  {(albums.length > 6 || query || activeMood) && activeTab === 'all' && (
                     <button
                       type="button"
                       className={`show-all-btn ${loadingMore.albums ? 'is-loading' : ''}`}
@@ -647,8 +805,8 @@ const Search = ({ onSwitchToFree }) => {
             );
           })()}
 
-          {audiusTracks.length > 0 && (() => {
-            const visibleAudius = expanded.audius ? audiusTracks : audiusTracks.slice(0, 6);
+          {(activeTab === 'all' || activeTab === 'audius') && audiusTracks.length > 0 && (() => {
+            const visibleAudius = activeTab === 'audius' || expanded.audius ? audiusTracks : audiusTracks.slice(0, 6);
             return (
               <section className="lib-section">
                 <div className="search-section-head">
@@ -658,7 +816,7 @@ const Search = ({ onSwitchToFree }) => {
                     </h2>
                     <span className="source-pill-badge audius-pill">FULL · FREE</span>
                   </div>
-                  {(audiusTracks.length > 6 || query || activeMood) && (
+                  {(audiusTracks.length > 6 || query || activeMood) && activeTab === 'all' && (
                     <button
                       type="button"
                       className={`show-all-btn ${loadingMore.audius ? 'is-loading' : ''}`}
@@ -676,6 +834,7 @@ const Search = ({ onSwitchToFree }) => {
               </section>
             );
           })()}
+
         </>
       ) : (
         <>

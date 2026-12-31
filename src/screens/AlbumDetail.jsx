@@ -182,7 +182,7 @@ const AlbumDetail = () => {
 
         <div className="fav-hero-meta profile-hero-meta">
           <span className="fav-pill">
-            {free ? 'ALBUM · 30s PREVIEWS' : 'ALBUM'}
+            ALBUM
           </span>
           <h1 className="screen-title" style={{ overflowWrap: 'anywhere' }}>
             {album?.name || 'Loading…'}

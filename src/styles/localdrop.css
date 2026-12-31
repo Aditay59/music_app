@@ -78,11 +78,15 @@
 }
 
 .source-pill-badge {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
   font-size: 0.65rem;
   font-weight: 800;
   letter-spacing: 0.05em;
-  padding: 2px 7px;
+  line-height: 1.1;
+  padding: 3px 8px;
   border-radius: 99px;
   background: rgba(56, 189, 248, 0.18);
   color: #7dd3fc;
