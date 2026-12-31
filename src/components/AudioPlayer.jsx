@@ -7,6 +7,7 @@ import Controls from './Controls';
 import { usePlayer } from '../context/PlayerContext';
 import { FALLBACK_COVER, formatTime, getAlbumRouteId, isDemoMode } from '../Spotify/Spotify';
 import AddToPlaylistMenu from './AddToPlaylistMenu';
+import ArtistLinks from './ArtistLinks';
 import '../styles/audioplayer.css';
 
 const AudioPlayer = () => {
@@ -42,7 +43,6 @@ const AudioPlayer = () => {
   if (!currentTrack) return null;
 
   const cover = currentTrack.album?.images?.[0]?.url || FALLBACK_COVER;
-  const artists = (currentTrack.artists || []).map((a) => a.name).join(' · ');
   const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
   const liked = isLiked(currentTrack.id);
   const albumRouteId = getAlbumRouteId(currentTrack);
@@ -52,15 +52,6 @@ const AudioPlayer = () => {
     closeFullPlayer();
     navigate(`/album/${albumRouteId}`);
   };
-
-  const primaryArtist = currentTrack.artists?.[0]?.name || '';
-  const handleGoToArtist = () => {
-    if (!primaryArtist || primaryArtist === 'Local File' || primaryArtist === 'Unknown Artist') return;
-    closeFullPlayer();
-    navigate('/search', { state: { q: primaryArtist } });
-  };
-  const canLinkArtist =
-    Boolean(primaryArtist) && primaryArtist !== 'Local File' && primaryArtist !== 'Unknown Artist';
 
   return (
     <div className="player-body">
@@ -83,20 +74,12 @@ const AudioPlayer = () => {
             <div className="song-title-tip-wrap" data-tooltip={currentTrack.name}>
               <p className="song-title">{currentTrack.name}</p>
             </div>
-            {canLinkArtist ? (
-              <button
-                type="button"
-                className="song-artist artist-link-btn"
-                onClick={handleGoToArtist}
-                title={`View popular songs by ${primaryArtist}`}
-              >
-                {artists}
-              </button>
-            ) : (
-              <p className="song-artist" title={artists || 'Unknown Artist'}>
-                {artists || 'Unknown Artist'}
-              </p>
-            )}
+            <ArtistLinks
+              artists={currentTrack.artists}
+              className="song-artist"
+              separator=" · "
+              onBeforeNavigate={closeFullPlayer}
+            />
           </div>
           <div className="player-title-actions">
             {albumRouteId && (

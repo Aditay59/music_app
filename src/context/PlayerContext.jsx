@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import apiClient, { FALLBACK_COVER, isDemoMode, normalizeTrack } from '../Spotify/Spotify';
 import { searchITunesTracks } from '../services/itunesApi';
 import { resolveSeekableAudiusStream } from '../services/audiusApi';
+import { resolveBestPlaybackSource } from '../services/playbackResolver';
+import { hasYouTubeKey } from '../services/youtubeApi';
 import { useLocalLibrary } from './LocalLibraryContext';
 
 const PlayerContext = createContext(null);
@@ -85,6 +87,24 @@ export const PlayerProvider = ({ children }) => {
   const [queue, setQueue] = useState(initialSession.queue);
   const [queueTitle, setQueueTitle] = useState(initialSession.title);
   const [isPlayerExpanded, setIsPlayerExpanded] = useState(false);
+  const [ytTrack, setYtTrack] = useState(null);
+  const [ytPreloaded, setYtPreloaded] = useState(null);
+  const ytControllerRef = useRef(null);
+  const ytActiveRef = useRef(false);
+  useEffect(() => {
+    ytActiveRef.current = Boolean(ytTrack);
+  }, [ytTrack]);
+
+  const registerYtController = useCallback((ctrl) => {
+    ytControllerRef.current = ctrl;
+  }, []);
+
+  const syncYtPlayback = useCallback(({ playing, currentTime, dur, buffering }) => {
+    if (typeof playing === 'boolean') setIsPlaying(playing);
+    if (typeof buffering === 'boolean') setIsLoading(buffering);
+    if (Number.isFinite(dur) && dur > 0) setDuration(dur);
+    if (Number.isFinite(currentTime) && currentTime >= 0) setProgress(currentTime);
+  }, []);
   const [currentIndex, setCurrentIndex] = useState(
     Math.max(0, Math.min(Math.max(0, initialSession.queue.length - 1), initialSession.index))
   );
@@ -278,6 +298,8 @@ export const PlayerProvider = ({ children }) => {
 
   const currentTrack = queue[currentIndex] || null;
   const loadedTrackIdRef = useRef(null);
+  const resolveTokenRef = useRef(0);
+  const hydratedUnresolvedIdRef = useRef(null);
   const pendingSeekRef = useRef(null); // holds { target, until } so stale timeupdate events can't snap slider back!
 
   // Append fresh similar tracks to the queue when reaching the end (Spotify / Apple Music Autoplay!)
@@ -448,6 +470,7 @@ export const PlayerProvider = ({ children }) => {
     const onPlay = () => {
       setIsPlaying(true);
       setIsLoading(false);
+      setYtTrack(null);
     };
     const onPause = () => setIsPlaying(false);
     const onWaiting = () => setIsLoading(true);
@@ -504,6 +527,15 @@ export const PlayerProvider = ({ children }) => {
     } catch {
       // iOS Safari treats audio.volume as read-only; audio.muted handles mute cleanly!
     }
+    if (ytControllerRef.current) {
+      try {
+        if (shouldMute) ytControllerRef.current.mute?.();
+        else {
+          ytControllerRef.current.unMute?.();
+          ytControllerRef.current.setVolume?.(Math.round(volume * 100));
+        }
+      } catch {}
+    }
     localStorage.setItem(VOLUME_KEY, String(volume));
   }, [volume, isMuted]);
 
@@ -518,16 +550,53 @@ export const PlayerProvider = ({ children }) => {
 
     if (loadedTrackIdRef.current === currentTrack.id) return;
     loadedTrackIdRef.current = currentTrack.id;
+    resolveTokenRef.current += 1;
+    const myToken = resolveTokenRef.current;
+    hydratedUnresolvedIdRef.current = null;
     setAudioError('');
     setProgress(0);
     recordRecent(currentTrack);
+
+    // Close any active YouTube video when switching to a non-YouTube track
+    if (currentTrack.source !== 'youtube') {
+      ytControllerRef.current = null;
+      ytActiveRef.current = false;
+      setYtPreloaded(null);
+      setYtTrack(null);
+    } else if (currentTrack.videoId) {
+      // Natively load queued YouTube tracks (Home shelves, Search, Next/Prev, Swipe, Auto-advance!)
+      try {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+      } catch {}
+      setUseEmbed(false);
+      setProgress(0);
+      setDuration(currentTrack.full_duration_ms ? currentTrack.full_duration_ms / 1000 : 180);
+      setIsPlaying(false);
+      setIsLoading(true);
+      setYtPreloaded({
+        candidates: [
+          {
+            videoId: currentTrack.videoId,
+            title: currentTrack.name,
+            channelTitle: currentTrack.artists?.[0]?.name || 'YouTube',
+            thumbnail: currentTrack.album?.images?.[0]?.url || '',
+            durationSec: Math.round((currentTrack.full_duration_ms || currentTrack.duration_ms || 0) / 1000),
+          },
+        ],
+        initialIndex: 0,
+      });
+      setYtTrack(currentTrack);
+      return;
+    }
 
     if (!currentTrack.preview_url) {
       audio.pause();
       audio.removeAttribute('src');
       audio.load();
       setIsPlaying(false);
-      setDuration(currentTrack.source === 'youtube' ? 0 : 30);
+      setDuration(currentTrack.full_duration_ms ? currentTrack.full_duration_ms / 1000 : 30);
       setUseEmbed(currentTrack.source === 'spotify');
       return;
     }
@@ -539,12 +608,15 @@ export const PlayerProvider = ({ children }) => {
     }
 
     const startAudio = (srcUrl) => {
-      if (loadedTrackIdRef.current !== currentTrack.id) return;
+      if (loadedTrackIdRef.current !== currentTrack.id || myToken !== resolveTokenRef.current) return;
       audio.src = srcUrl;
 
       // On initial reload hydration, show the last played song paused without auto-blaring audio
       if (skipAutoplayOnHydrateRef.current) {
         skipAutoplayOnHydrateRef.current = false;
+        if (currentTrack.source === 'itunes' && hasYouTubeKey()) {
+          hydratedUnresolvedIdRef.current = currentTrack.id;
+        }
         setIsLoading(false);
         setIsPlaying(false);
         audio.load();
@@ -566,6 +638,64 @@ export const PlayerProvider = ({ children }) => {
         }
       });
     };
+
+    // Automatic full-length playback for ALL iTunes tracks (zero manual button needed!):
+    // Priority: 1. Strict Audius full-length → 2. Official inline YouTube embed → 3. iTunes 30s preview fallback.
+    // Skipped on initial reload hydration (no unexpected autoplay / quota burn on refresh).
+    const isRawIpHost = /^(\d{1,3}\.){3}\d{1,3}$/.test(window.location.hostname || '');
+    if (
+      currentTrack.source === 'itunes' &&
+      !skipAutoplayOnHydrateRef.current &&
+      hasYouTubeKey()
+    ) {
+      audio.pause();
+      audio.removeAttribute('src');
+      audio.load();
+      setIsLoading(true);
+      setIsPlaying(false);
+
+      resolveBestPlaybackSource(currentTrack)
+        .then((resolved) => {
+          if (myToken !== resolveTokenRef.current) return;
+          if (resolved.provider === 'audius' && resolved.track) {
+            const mergedTrack = {
+              ...resolved.track,
+              name: currentTrack.name || resolved.track.name,
+              album: currentTrack.album?.images?.length ? currentTrack.album : resolved.track.album,
+              artists: currentTrack.artists?.length ? currentTrack.artists : resolved.track.artists,
+            };
+            loadedTrackIdRef.current = mergedTrack.id;
+            setQueue((prev) => {
+              const idx = prev.findIndex((t) => t?.id === currentTrack.id);
+              if (idx === -1) return prev;
+              const copy = [...prev];
+              copy[idx] = mergedTrack;
+              return copy;
+            });
+            startAudio(mergedTrack.preview_url);
+            return;
+          }
+          if (resolved.provider === 'youtube' && resolved.candidates?.length && !isRawIpHost) {
+            setDuration(
+              resolved.candidates[0]?.durationSec ||
+                (currentTrack.full_duration_ms ? currentTrack.full_duration_ms / 1000 : 180)
+            );
+            setYtPreloaded({
+              candidates: resolved.candidates,
+              initialIndex: resolved.initialIndex || 0,
+            });
+            setYtTrack(currentTrack);
+            return;
+          }
+          // Fallback cleanly to official 30s iTunes preview
+          startAudio(currentTrack.preview_url);
+        })
+        .catch(() => {
+          if (myToken !== resolveTokenRef.current) return;
+          startAudio(currentTrack.preview_url);
+        });
+      return;
+    }
 
     // Pick a verified HTTP 206 (Accept-Ranges: bytes) mirror for Audius tracks — EVEN on reload hydration!
     // (Otherwise a refreshed Audius track fell back to the raw /stream URL that returns 200 octet-stream!)
@@ -701,13 +831,94 @@ export const PlayerProvider = ({ children }) => {
     setQueue(normalized);
     setQueueTitle(title);
     const safeIdx = Math.max(0, Math.min(normalized.length - 1, startIndex));
+    const target = normalized[safeIdx];
     setCurrentIndex(safeIdx);
-    if (loadedTrackIdRef.current === normalized[safeIdx].id && normalized[safeIdx].preview_url) {
+    // If user explicitly clicks a hydrated iTunes track that hasn't resolved full-length yet,
+    // force full-length resolution (Audius → YouTube) instead of playing the cached 30s preview!
+    if (
+      loadedTrackIdRef.current === target.id &&
+      target.source === 'itunes' &&
+      hydratedUnresolvedIdRef.current === target.id &&
+      hasYouTubeKey()
+    ) {
+      loadedTrackIdRef.current = null;
+      hydratedUnresolvedIdRef.current = null;
+      const isRawIpHost = /^(\d{1,3}\.){3}\d{1,3}$/.test(window.location.hostname || '');
+      const audio = audioRef.current;
+      const myToken = ++resolveTokenRef.current;
+      audio.pause();
+      setIsLoading(true);
+      setIsPlaying(false);
+      resolveBestPlaybackSource(target)
+        .then((resolved) => {
+          if (myToken !== resolveTokenRef.current) return;
+          if (resolved.provider === 'audius' && resolved.track) {
+            const mergedTrack = {
+              ...resolved.track,
+              name: target.name || resolved.track.name,
+              album: target.album?.images?.length ? target.album : resolved.track.album,
+              artists: target.artists?.length ? target.artists : resolved.track.artists,
+            };
+            loadedTrackIdRef.current = mergedTrack.id;
+            setQueue((prev) => {
+              const idx = prev.findIndex((t) => t?.id === target.id);
+              if (idx === -1) return prev;
+              const copy = [...prev];
+              copy[idx] = mergedTrack;
+              return copy;
+            });
+            audio.src = mergedTrack.preview_url;
+            audio.load();
+            audio.play().catch(() => {
+              setIsPlaying(false);
+              setIsLoading(false);
+            });
+            return;
+          }
+          if (resolved.provider === 'youtube' && resolved.candidates?.length && !isRawIpHost) {
+            loadedTrackIdRef.current = target.id;
+            setDuration(
+              resolved.candidates[0]?.durationSec ||
+                (target.full_duration_ms ? target.full_duration_ms / 1000 : 180)
+            );
+            setYtPreloaded({
+              candidates: resolved.candidates,
+              initialIndex: resolved.initialIndex || 0,
+            });
+            setYtTrack(target);
+            return;
+          }
+          loadedTrackIdRef.current = target.id;
+          if (target.preview_url) {
+            audio.src = target.preview_url;
+            audio.load();
+            audio.play().catch(() => {
+              setIsPlaying(false);
+              setIsLoading(false);
+            });
+          }
+        })
+        .catch(() => {
+          if (myToken !== resolveTokenRef.current) return;
+          loadedTrackIdRef.current = target.id;
+          audio.play().catch(() => {
+            setIsPlaying(false);
+            setIsLoading(false);
+          });
+        });
+      return;
+    }
+    if (loadedTrackIdRef.current === target.id && target.preview_url) {
       audioRef.current.play().catch(() => {});
     }
   }, []);
 
   const togglePlay = useCallback(() => {
+    if (ytActiveRef.current && ytControllerRef.current) {
+      if (isPlaying) ytControllerRef.current.pause?.();
+      else ytControllerRef.current.play?.();
+      return;
+    }
     if (!currentTrack) return;
     if (!currentTrack.preview_url) {
       if (currentTrack.source !== 'itunes') setUseEmbed(true);
@@ -715,6 +926,71 @@ export const PlayerProvider = ({ children }) => {
     }
     const audio = audioRef.current;
     skipAutoplayOnHydrateRef.current = false;
+    const isRawIpHost = /^(\d{1,3}\.){3}\d{1,3}$/.test(window.location.hostname || '');
+
+    // If user hits Play on a refreshed/hydrated iTunes track, resolve full-length before falling back to 30s preview!
+    if (
+      audio.paused &&
+      currentTrack.source === 'itunes' &&
+      hydratedUnresolvedIdRef.current === currentTrack.id &&
+      hasYouTubeKey()
+    ) {
+      hydratedUnresolvedIdRef.current = null;
+      const myToken = ++resolveTokenRef.current;
+      setIsLoading(true);
+      resolveBestPlaybackSource(currentTrack)
+        .then((resolved) => {
+          if (myToken !== resolveTokenRef.current) return;
+          if (resolved.provider === 'audius' && resolved.track) {
+            const mergedTrack = {
+              ...resolved.track,
+              name: currentTrack.name || resolved.track.name,
+              album: currentTrack.album?.images?.length ? currentTrack.album : resolved.track.album,
+              artists: currentTrack.artists?.length ? currentTrack.artists : resolved.track.artists,
+            };
+            loadedTrackIdRef.current = mergedTrack.id;
+            setQueue((prev) => {
+              const idx = prev.findIndex((t) => t?.id === currentTrack.id);
+              if (idx === -1) return prev;
+              const copy = [...prev];
+              copy[idx] = mergedTrack;
+              return copy;
+            });
+            audio.src = mergedTrack.preview_url;
+            audio.load();
+            audio.play().catch(() => {
+              setIsPlaying(false);
+              setIsLoading(false);
+            });
+            return;
+          }
+          if (resolved.provider === 'youtube' && resolved.candidates?.length && !isRawIpHost) {
+            setDuration(
+              resolved.candidates[0]?.durationSec ||
+                (currentTrack.full_duration_ms ? currentTrack.full_duration_ms / 1000 : 180)
+            );
+            setYtPreloaded({
+              candidates: resolved.candidates,
+              initialIndex: resolved.initialIndex || 0,
+            });
+            setYtTrack(currentTrack);
+            return;
+          }
+          audio.play().catch(() => {
+            setIsPlaying(false);
+            setIsLoading(false);
+          });
+        })
+        .catch(() => {
+          if (myToken !== resolveTokenRef.current) return;
+          audio.play().catch(() => {
+            setIsPlaying(false);
+            setIsLoading(false);
+          });
+        });
+      return;
+    }
+
     if (eqRef.current.enabled) {
       ensureEqGraph();
     }
@@ -723,10 +999,17 @@ export const PlayerProvider = ({ children }) => {
     } else {
       audio.pause();
     }
-  }, [currentTrack, ensureEqGraph]);
+  }, [currentTrack, ensureEqGraph, isPlaying]);
 
   const seekTo = useCallback(
     (seconds) => {
+      if (ytActiveRef.current && ytControllerRef.current) {
+        const knownDur = duration > 0 ? duration : (currentTrack?.full_duration_ms || 30000) / 1000;
+        const clamped = Math.max(0, Math.min(knownDur, seconds));
+        setProgress(clamped);
+        ytControllerRef.current.seekTo?.(clamped);
+        return;
+      }
       const audio = audioRef.current;
       if (!audio || !audio.src) return;
       const wasPlaying = !audio.paused;
@@ -825,6 +1108,109 @@ export const PlayerProvider = ({ children }) => {
   const toggleAutoplay = useCallback(() => setAutoplayState((a) => !a), []);
   const openFullPlayer = useCallback(() => setIsPlayerExpanded(true), []);
   const closeFullPlayer = useCallback(() => setIsPlayerExpanded(false), []);
+  const openYouTubeFull = useCallback((track, preloaded = null) => {
+    if (!track) return;
+    try {
+      audioRef.current?.pause();
+    } catch {}
+    // Keep VibeStream's main player (MiniPlayer, Full Player, album art, timeline) synced with the active YT track!
+    if (track.source === 'youtube') {
+      loadedTrackIdRef.current = track.id;
+      setQueue([track]);
+      setCurrentIndex(0);
+      setQueueTitle('Full Video · YouTube');
+    }
+    setProgress(0);
+    setDuration(track.full_duration_ms ? track.full_duration_ms / 1000 : 180);
+    setIsPlaying(false);
+    setIsLoading(true);
+    setYtPreloaded(preloaded);
+    setYtTrack(track);
+  }, []);
+  const closeYouTubeFull = useCallback(() => {
+    ytControllerRef.current = null;
+    ytActiveRef.current = false;
+    setIsPlaying(false);
+    setIsLoading(false);
+    setYtPreloaded(null);
+    setYtTrack(null);
+  }, []);
+
+  // Priority chain: 1. Strict Audius full-length → 2. Official YouTube embed → 3. iTunes 30s preview → 4. Unavailable
+  const playFullWithPriority = useCallback(
+    async (track) => {
+      if (!track) return;
+      setIsLoading(true);
+      setAudioError('');
+      try {
+        const resolved = await resolveBestPlaybackSource(track);
+        if (resolved.provider === 'audius' && resolved.track) {
+          setYtPreloaded(null);
+          setYtTrack(null);
+          const mergedTrack = {
+            ...resolved.track,
+            // Preserve user's clean reference artwork/title if Audius uploader used messy text
+            name: track.name || resolved.track.name,
+            album: track.album?.images?.length ? track.album : resolved.track.album,
+            artists: track.artists?.length ? track.artists : resolved.track.artists,
+          };
+          setQueue((prev) => {
+            const idx = prev.findIndex((t) => t?.id === track.id);
+            if (idx !== -1) {
+              const copy = [...prev];
+              copy[idx] = mergedTrack;
+              setCurrentIndex(idx);
+              return copy;
+            }
+            setCurrentIndex(0);
+            return [mergedTrack];
+          });
+          setQueueTitle((prev) => prev || 'Full Track · Audius');
+          return;
+        }
+        if (resolved.provider === 'youtube' && resolved.candidates?.length) {
+          try {
+            audioRef.current?.pause();
+          } catch {}
+          setQueue((prev) => {
+            const idx = prev.findIndex((t) => t?.id === track.id);
+            if (idx !== -1) {
+              setCurrentIndex(idx);
+              return prev;
+            }
+            setCurrentIndex(0);
+            return [track];
+          });
+          setProgress(0);
+          setDuration(
+            resolved.candidates[0]?.durationSec ||
+              (track.full_duration_ms ? track.full_duration_ms / 1000 : 180)
+          );
+          setIsPlaying(false);
+          setIsLoading(true);
+          setYtPreloaded({
+            candidates: resolved.candidates,
+            initialIndex: resolved.initialIndex || 0,
+          });
+          setYtTrack(track);
+          return;
+        }
+        if (resolved.provider === 'itunes' && resolved.track) {
+          setYtPreloaded(null);
+          setYtTrack(null);
+          setQueue([resolved.track]);
+          setCurrentIndex(0);
+          setQueueTitle('30s Preview · iTunes');
+          setAudioError('Full-length track unavailable — playing official 30s preview.');
+          return;
+        }
+        setAudioError(resolved.reason || 'No authorized playback source found for this track.');
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    []
+  );
 
   // Playlist Repeat cycle: off -> all -> off
   const cycleRepeat = useCallback(() => {
@@ -919,6 +1305,13 @@ export const PlayerProvider = ({ children }) => {
         isPlayerExpanded,
         openFullPlayer,
         closeFullPlayer,
+        ytTrack,
+        ytPreloaded,
+        openYouTubeFull,
+        closeYouTubeFull,
+        playFullWithPriority,
+        registerYtController,
+        syncYtPlayback,
         isPlaying,
         isLoading,
         progress,

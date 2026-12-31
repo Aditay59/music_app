@@ -112,6 +112,7 @@
   max-width: 480px;
   display: flex;
   align-items: center;
+  flex-shrink: 0;
 }
 
 .search-icon {

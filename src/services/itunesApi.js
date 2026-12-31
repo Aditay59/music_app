@@ -83,13 +83,29 @@ async function fetchITunesJson(path) {
   }
 }
 
+const ITUNES_VARIANT_RE =
+  /\b(remix|lofi|lo-fi|flip|vocals only|slowed|reverb|8d|nightcore|sped up|karaoke|instrumental|cover|tribute|parody|acoustic|live|concert)\b/i;
+
 export async function searchITunesTracks(term, limit = 24) {
   const clean = (term || '').trim();
   if (!clean) return [];
+  const fetchLimit = Math.max(20, Math.min(50, limit));
   const data = await fetchITunesJson(
-    `search?term=${encodeURIComponent(clean)}&media=music&entity=song&limit=${limit}`
+    `search?term=${encodeURIComponent(clean)}&media=music&entity=song&limit=${fetchLimit}`
   );
-  return (data?.results || []).map(normalizeITunesTrack).filter(Boolean);
+  const raw = (data?.results || []).map(normalizeITunesTrack).filter(Boolean);
+  const qLower = clean.toLowerCase();
+  const wantsVariant = ITUNES_VARIANT_RE.test(qLower);
+
+  // Gently prioritize original studio recordings over remix/lofi/vocals-only variants
+  if (!wantsVariant && raw.length > 1) {
+    raw.sort((a, b) => {
+      const aVar = ITUNES_VARIANT_RE.test(a.name) ? 1 : 0;
+      const bVar = ITUNES_VARIANT_RE.test(b.name) ? 1 : 0;
+      return aVar - bVar;
+    });
+  }
+  return raw.slice(0, limit);
 }
 
 export async function searchITunesByGenre(genreTerm, limit = 18) {

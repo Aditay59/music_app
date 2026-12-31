@@ -313,6 +313,13 @@
   color: #94a3b8;
 }
 
+.artist-links-line {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .artist-link-btn {
   display: block;
   max-width: 100%;
@@ -322,6 +329,18 @@
   text-align: left;
   cursor: pointer;
   transition: color 0.14s ease;
+}
+
+.artist-link-btn.inline {
+  display: inline;
+  font: inherit;
+  color: inherit;
+  max-width: none;
+}
+
+.artist-sep,
+.artist-static-name {
+  color: inherit;
 }
 
 .artist-link-btn:hover {

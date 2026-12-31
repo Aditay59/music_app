@@ -1,4 +1,3 @@
-import { useNavigate } from 'react-router-dom';
 import {
   IoMdPause,
   IoMdPlay,
@@ -10,10 +9,10 @@ import {
 import { FaHeart, FaRegHeart, FaExpandAlt } from 'react-icons/fa';
 import { usePlayer } from '../context/PlayerContext';
 import { FALLBACK_COVER, formatTime } from '../Spotify/Spotify';
+import ArtistLinks from './ArtistLinks';
 import '../styles/miniplayer.css';
 
 const MiniPlayer = () => {
-  const navigate = useNavigate();
   const {
     currentTrack,
     openFullPlayer,
@@ -37,10 +36,6 @@ const MiniPlayer = () => {
   if (!currentTrack) return null;
 
   const cover = currentTrack.album?.images?.[0]?.url || FALLBACK_COVER;
-  const artists = (currentTrack.artists || []).map((a) => a.name).join(', ');
-  const primaryArtist = currentTrack.artists?.[0]?.name || '';
-  const canLinkArtist =
-    Boolean(primaryArtist) && primaryArtist !== 'Local File' && primaryArtist !== 'Unknown Artist';
   const liked = isLiked(currentTrack.id);
   const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
   const isInitialLoading = isLoading && progress <= 0.1;
@@ -59,21 +54,7 @@ const MiniPlayer = () => {
         />
         <div className="mini-meta">
           <p className="mini-title">{currentTrack.name}</p>
-          {canLinkArtist ? (
-            <button
-              type="button"
-              className="mini-artist artist-link-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                navigate('/search', { state: { q: primaryArtist } });
-              }}
-              title={`View popular songs by ${primaryArtist}`}
-            >
-              {artists}
-            </button>
-          ) : (
-            <p className="mini-artist">{artists || 'Unknown Artist'}</p>
-          )}
+          <ArtistLinks artists={currentTrack.artists} className="mini-artist" separator=", " />
         </div>
         <button
           type="button"

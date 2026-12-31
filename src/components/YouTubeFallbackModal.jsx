@@ -1,0 +1,697 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { FaTimes, FaExpandAlt, FaRedo, FaExternalLinkAlt } from 'react-icons/fa';
+import { searchYouTubeCandidates } from '../services/youtubeApi';
+import { usePlayer } from '../context/PlayerContext';
+import '../styles/ytfallback.css';
+
+let ytApiPromise = null;
+const MAX_AUTO_SKIPS = 2;
+const MINI_POS_KEY = 'vs_yt_mini_pos_v1';
+
+function getMiniDims() {
+  const isMob = typeof window !== 'undefined' && window.innerWidth <= 720;
+  return isMob ? { w: 160, h: 90 } : { w: 224, h: 126 };
+}
+
+function clampMiniPos(x, y) {
+  const { w, h } = getMiniDims();
+  const pad = 8;
+  const maxX = Math.max(pad, (window.innerWidth || 1280) - w - pad);
+  const maxY = Math.max(pad, (window.innerHeight || 720) - h - pad);
+  return {
+    x: Math.round(Math.max(pad, Math.min(maxX, x))),
+    y: Math.round(Math.max(pad, Math.min(maxY, y))),
+  };
+}
+
+function readSavedMiniPos() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MINI_POS_KEY) || 'null');
+    if (raw && typeof raw.x === 'number' && typeof raw.y === 'number') {
+      return clampMiniPos(raw.x, raw.y);
+    }
+  } catch {}
+  return null;
+}
+
+function loadYouTubeIframeApi() {
+  if (window.YT?.Player) return Promise.resolve(window.YT);
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise((resolve, reject) => {
+    const prevReady = window.onYouTubeIframeAPIReady;
+    window.onYouTubeIframeAPIReady = () => {
+      if (typeof prevReady === 'function') prevReady();
+      resolve(window.YT);
+    };
+
+    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+    if (!existing) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = () => {
+        ytApiPromise = null;
+        reject(new Error('Failed to load YouTube Player API.'));
+      };
+      document.head.appendChild(script);
+    }
+
+    const check = setInterval(() => {
+      if (window.YT?.Player) {
+        clearInterval(check);
+        resolve(window.YT);
+      }
+    }, 150);
+    setTimeout(() => {
+      clearInterval(check);
+      if (!window.YT?.Player) {
+        ytApiPromise = null;
+        reject(new Error('YouTube Player API timed out.'));
+      }
+    }, 10000);
+  });
+
+  return ytApiPromise;
+}
+
+/**
+ * Single persistent YouTube IFrame Player mounted once in Home.jsx:
+ *   - ZERO audio pause or reload when switching MiniPlayer <-> Full Player!
+ *   - Sets explicit integer HTML width/height + p.setSize(w, h) so YouTube's embed
+ *     never falls back to its default 200x200 box inside the rounded album card!
+ *   - Keeps Lyrics/Up Next/More sheets cleanly above via body[data-sheet-open="true"].
+ */
+const YouTubeFallbackModal = () => {
+  const {
+    ytTrack,
+    ytPreloaded,
+    isPlayerExpanded,
+    openFullPlayer,
+    closeYouTubeFull,
+    togglePlay,
+    queue,
+    handleNext,
+    registerYtController,
+    syncYtPlayback,
+    volume,
+    isMuted,
+  } = usePlayer();
+
+  const [candidates, setCandidates] = useState([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [blockedSet, setBlockedSet] = useState(() => new Set());
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [broaderTried, setBroaderTried] = useState(false);
+  const [slotRect, setSlotRect] = useState(null);
+  const [miniPos, setMiniPos] = useState(() => readSavedMiniPos());
+  const [isDraggingMini, setIsDraggingMini] = useState(false);
+  const miniDragRef = useRef({ active: false, pointerId: null, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
+  const dockRef = useRef(null);
+  const autoSkipsRef = useRef(0);
+  const gestureHandlersRef = useRef({ x: 0, y: 0, moved: false, locked: false, isHorizontal: false });
+  const playerContainerRef = useRef(null);
+  const iframeRef = useRef(null);
+  const ytPlayerRef = useRef(null);
+  const pollTimerRef = useRef(null);
+  const sizeRef = useRef({ w: 310, h: 310 });
+  const volumeStateRef = useRef({ volume, isMuted });
+  const stateRef = useRef({ candidates: [], activeIdx: 0, blocked: new Set(), queueLen: 0 });
+
+  useEffect(() => {
+    volumeStateRef.current = { volume, isMuted };
+  }, [volume, isMuted]);
+
+  useEffect(() => {
+    stateRef.current = { candidates, activeIdx, blocked: blockedSet, queueLen: queue?.length || 0 };
+  }, [candidates, activeIdx, blockedSet, queue?.length]);
+
+  const applyIframePixelSize = useCallback((w, h) => {
+    const rw = Math.max(120, Math.round(w));
+    const rh = Math.max(80, Math.round(h));
+    sizeRef.current = { w: rw, h: rh };
+    let el = iframeRef.current;
+    try {
+      el = ytPlayerRef.current?.getIframe?.() || el;
+    } catch {}
+    if (el) {
+      el.setAttribute('width', String(rw));
+      el.setAttribute('height', String(rh));
+      el.style.width = `${rw}px`;
+      el.style.height = `${rh}px`;
+    }
+    try {
+      ytPlayerRef.current?.setSize?.(rw, rh);
+    } catch {}
+  }, []);
+
+  // Measure the active slot (SongCard artwork box on desktop, .mnp-art-slide-center on mobile)
+  useLayoutEffect(() => {
+    if (!ytTrack || !isPlayerExpanded) {
+      setSlotRect(null);
+      const isMob = window.innerWidth <= 720;
+      applyIframePixelSize(isMob ? 158 : 222, isMob ? 88 : 124);
+      return;
+    }
+
+    let rafId = 0;
+    let lastKey = '';
+    const measure = () => {
+      const slot = document.querySelector('[data-yt-slot="desktop"], [data-yt-slot="mobile"]');
+      if (!slot) {
+        if (lastKey !== 'none') {
+          lastKey = 'none';
+          setSlotRect(null);
+        }
+        return;
+      }
+      const anchor =
+        slot.dataset.ytSlot === 'mobile'
+          ? slot.closest('.mnp-artwork-stage') || slot
+          : slot;
+      const r = anchor.getBoundingClientRect();
+      if (r.width < 80 || r.height < 60) {
+        if (lastKey !== 'none') {
+          lastKey = 'none';
+          setSlotRect(null);
+        }
+        return;
+      }
+      const next = {
+        top: Math.round(r.top),
+        left: Math.round(r.left),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      };
+      const key = `${next.top},${next.left},${next.width},${next.height}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        setSlotRect(next);
+        // Inset by 2px to account for the crisp 1px glass border on .ytf-video-box
+        applyIframePixelSize(next.width - 2, next.height - 2);
+      }
+    };
+
+    measure();
+    const tick = () => {
+      measure();
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+
+    window.addEventListener('resize', measure);
+    window.addEventListener('scroll', measure, true);
+    window.addEventListener('vs-yt-slot-change', measure);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', measure);
+      window.removeEventListener('scroll', measure, true);
+      window.removeEventListener('vs-yt-slot-change', measure);
+    };
+  }, [ytTrack, isPlayerExpanded, applyIframePixelSize]);
+
+  const stopPolling = useCallback(() => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  }, []);
+
+  const startPolling = useCallback(() => {
+    stopPolling();
+    pollTimerRef.current = setInterval(() => {
+      const p = ytPlayerRef.current;
+      if (!p || typeof p.getCurrentTime !== 'function') return;
+      try {
+        const cur = Number(p.getCurrentTime()) || 0;
+        const dur = Number(p.getDuration()) || 0;
+        syncYtPlayback({ currentTime: cur, dur: dur > 0 ? dur : undefined });
+      } catch {}
+    }, 250);
+  }, [stopPolling, syncYtPlayback]);
+
+  const destroyPlayer = useCallback(() => {
+    stopPolling();
+    registerYtController(null);
+    iframeRef.current = null;
+    try {
+      ytPlayerRef.current?.destroy?.();
+    } catch {}
+    ytPlayerRef.current = null;
+  }, [stopPolling, registerYtController]);
+
+  const runSearch = useCallback(async (mode = 'primary') => {
+    if (!ytTrack) return;
+    const artist = ytTrack.artists?.[0]?.name || '';
+    const cleanArtist =
+      artist && artist !== 'Local File' && artist !== 'Unknown Artist' ? artist : '';
+    const query =
+      mode === 'topic'
+        ? `${ytTrack.name} ${cleanArtist} Topic`.trim()
+        : mode === 'broader'
+          ? `${ytTrack.name} lyrics`
+          : `${ytTrack.name} ${cleanArtist}`.trim();
+
+    autoSkipsRef.current = 0;
+    setLoading(true);
+    setError('');
+    setBlockedSet(new Set());
+    setActiveIdx(0);
+    if (mode === 'broader' || mode === 'topic') setBroaderTried(true);
+
+    try {
+      const results = await searchYouTubeCandidates(query, {
+        maxResults: 15,
+        titleHint: ytTrack.name,
+        artistHint: cleanArtist,
+        albumHint: ytTrack.album?.name || '',
+        durationMsHint: ytTrack.full_duration_ms || ytTrack.duration_ms || 0,
+      });
+      if (!results.length) {
+        setCandidates([]);
+        setError('No matching embeddable uploads found.');
+      } else {
+        setCandidates(results);
+      }
+    } catch (err) {
+      setCandidates([]);
+      setError(err?.message || 'Could not search YouTube right now.');
+    } finally {
+      setLoading(false);
+    }
+  }, [ytTrack]);
+
+  useEffect(() => {
+    if (!ytTrack) {
+      destroyPlayer();
+      setCandidates([]);
+      setActiveIdx(0);
+      setBlockedSet(new Set());
+      setError('');
+      setBroaderTried(false);
+      autoSkipsRef.current = 0;
+      return;
+    }
+    setBroaderTried(false);
+    autoSkipsRef.current = 0;
+    if (ytPreloaded?.candidates?.length) {
+      setLoading(false);
+      setError('');
+      setBlockedSet(new Set());
+      setCandidates(ytPreloaded.candidates);
+      setActiveIdx(
+        Math.max(0, Math.min(ytPreloaded.candidates.length - 1, Number(ytPreloaded.initialIndex) || 0))
+      );
+      return;
+    }
+    runSearch('primary');
+  }, [ytTrack, ytPreloaded, runSearch, destroyPlayer]);
+
+  const activeCandidate = candidates[activeIdx] || null;
+
+  const advanceToNextPlayable = useCallback((failedIdx, code) => {
+    const { candidates: list, blocked } = stateRef.current;
+    const nextBlocked = new Set(blocked);
+    nextBlocked.add(failedIdx);
+    setBlockedSet(nextBlocked);
+
+    const isRawIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(window.location.hostname || '');
+    if (isRawIp && (code === 150 || code === 101 || code === 153)) {
+      setError(`YouTube blocks music embeds on raw IP (${window.location.hostname}). Open http://localhost:5173 or Netlify HTTPS.`);
+      return;
+    }
+
+    if (autoSkipsRef.current >= MAX_AUTO_SKIPS) {
+      setError(`Embed blocked (error ${code}). Try Next or Topic audio.`);
+      return;
+    }
+
+    for (let i = 1; i <= list.length; i++) {
+      const candidateIdx = (failedIdx + i) % list.length;
+      if (!nextBlocked.has(candidateIdx)) {
+        autoSkipsRef.current += 1;
+        setActiveIdx(candidateIdx);
+        return;
+      }
+    }
+    setError(`All matching versions blocked embedding (error ${code}).`);
+  }, []);
+
+  useEffect(() => {
+    if (!ytTrack || !activeCandidate?.videoId || !playerContainerRef.current) return;
+    let cancelled = false;
+
+    const mountOrLoad = async () => {
+      try {
+        const YT = await loadYouTubeIframeApi();
+        if (cancelled || !playerContainerRef.current) return;
+
+        if (ytPlayerRef.current && typeof ytPlayerRef.current.loadVideoById === 'function') {
+          ytPlayerRef.current.loadVideoById(activeCandidate.videoId);
+          applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);
+          return;
+        }
+
+        // Explicitly compute pixel size from the live container BEFORE creating the iframe
+        // so YouTube's embed JS never defaults to a 200x200 box in the top-left corner!
+        const hostRect = playerContainerRef.current.getBoundingClientRect();
+        const isMob = window.innerWidth <= 720;
+        const initW = hostRect.width >= 120 ? Math.round(hostRect.width) : isMob ? 160 : 224;
+        const initH = hostRect.height >= 80 ? Math.round(hostRect.height) : isMob ? 90 : 126;
+        sizeRef.current = { w: initW, h: initH };
+
+        playerContainerRef.current.innerHTML = '';
+        const iframe = document.createElement('iframe');
+        const params = new URLSearchParams({
+          enablejsapi: '1',
+          autoplay: '1',
+          playsinline: '1',
+          controls: '0',
+          disablekb: '1',
+          fs: '0',
+          iv_load_policy: '3',
+          rel: '0',
+          modestbranding: '1',
+          origin: window.location.origin,
+          widget_referrer: window.location.href,
+        });
+        iframe.src = `https://www.youtube.com/embed/${encodeURIComponent(activeCandidate.videoId)}?${params.toString()}`;
+        iframe.title = activeCandidate.title || ytTrack.name;
+        iframe.setAttribute('width', String(initW));
+        iframe.setAttribute('height', String(initH));
+        iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+        iframe.allowFullscreen = true;
+        iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+        iframe.className = 'ytf-iframe';
+        iframe.style.width = `${initW}px`;
+        iframe.style.height = `${initH}px`;
+        playerContainerRef.current.appendChild(iframe);
+        iframeRef.current = iframe;
+
+        ytPlayerRef.current = new YT.Player(iframe, {
+          events: {
+            onReady: (ev) => {
+              const p = ev.target;
+              applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);
+              setTimeout(() => applyIframePixelSize(sizeRef.current.w, sizeRef.current.h), 180);
+              try {
+                const { volume: v, isMuted: m } = volumeStateRef.current;
+                if (m || v === 0) p.mute?.();
+                else {
+                  p.unMute?.();
+                  p.setVolume?.(Math.round(v * 100));
+                }
+              } catch {}
+              registerYtController({
+                play: () => p.playVideo?.(),
+                pause: () => p.pauseVideo?.(),
+                seekTo: (sec) => p.seekTo?.(sec, true),
+                setVolume: (pct) => p.setVolume?.(pct),
+                mute: () => p.mute?.(),
+                unMute: () => p.unMute?.(),
+              });
+              try {
+                const dur = Number(p.getDuration?.()) || 0;
+                if (dur > 0) syncYtPlayback({ dur });
+              } catch {}
+            },
+            onStateChange: (ev) => {
+              const p = ev.target;
+              if (ev.data === YT.PlayerState.PLAYING) {
+                autoSkipsRef.current = 0;
+                setError('');
+                applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);
+                const dur = Number(p.getDuration?.()) || 0;
+                const cur = Number(p.getCurrentTime?.()) || 0;
+                syncYtPlayback({ playing: true, buffering: false, currentTime: cur, dur });
+                startPolling();
+              } else if (ev.data === YT.PlayerState.PAUSED) {
+                stopPolling();
+                const cur = Number(p.getCurrentTime?.()) || 0;
+                syncYtPlayback({ playing: false, buffering: false, currentTime: cur });
+              } else if (ev.data === YT.PlayerState.BUFFERING) {
+                syncYtPlayback({ buffering: true });
+              } else if (ev.data === YT.PlayerState.ENDED) {
+                stopPolling();
+                syncYtPlayback({ playing: false, buffering: false });
+                if (stateRef.current.queueLen > 1) {
+                  closeYouTubeFull();
+                  handleNext(false);
+                }
+              }
+            },
+            onError: (ev) => {
+              const code = ev?.data;
+              if ([100, 101, 150, 153].includes(code)) {
+                stopPolling();
+                advanceToNextPlayable(stateRef.current.activeIdx, code);
+              }
+            },
+          },
+        });
+      } catch (err) {
+        if (!cancelled) setError(err?.message || 'Could not start YouTube player.');
+      }
+    };
+
+    mountOrLoad();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    ytTrack,
+    activeCandidate?.videoId,
+    applyIframePixelSize,
+    advanceToNextPlayable,
+    registerYtController,
+    syncYtPlayback,
+    startPolling,
+    stopPolling,
+    closeYouTubeFull,
+    handleNext,
+  ]);
+
+  useEffect(() => {
+    const onResize = () => {
+      setMiniPos((prev) => (prev ? clampMiniPos(prev.x, prev.y) : null));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    return () => destroyPlayer();
+  }, [destroyPlayer]);
+
+  if (!ytTrack) return null;
+
+  const isInline = Boolean(isPlayerExpanded && slotRect);
+  const inlineStyle = isInline
+    ? {
+        top: `${slotRect.top}px`,
+        left: `${slotRect.left}px`,
+        width: `${slotRect.width}px`,
+        height: `${slotRect.height}px`,
+        transform:
+          'translate3d(var(--yt-swipe-x, 0px), var(--yt-swipe-y, 0px), 0) scale(var(--yt-swipe-scale, 1)) rotate(var(--yt-swipe-rot, 0deg))',
+        opacity: 'var(--yt-swipe-op, 1)',
+      }
+    : miniPos
+      ? {
+          left: `${miniPos.x}px`,
+          top: `${miniPos.y}px`,
+          right: 'auto',
+          bottom: 'auto',
+        }
+      : undefined;
+
+  const handleMiniPointerDown = (e) => {
+    if (isInline || e.button > 0) return;
+    const dockEl = dockRef.current;
+    if (!dockEl) return;
+    const rect = dockEl.getBoundingClientRect();
+    miniDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setIsDraggingMini(true);
+  };
+
+  const handleMiniPointerMove = (e) => {
+    const st = miniDragRef.current;
+    if (!st.active || st.pointerId !== e.pointerId) return;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) st.moved = true;
+    if (st.moved) {
+      setMiniPos(clampMiniPos(st.origX + dx, st.origY + dy));
+    }
+  };
+
+  const handleMiniPointerUp = (e) => {
+    const st = miniDragRef.current;
+    if (!st.active || st.pointerId !== e.pointerId) return;
+    const didMove = st.moved;
+    const dx = e.clientX - st.startX;
+    const dy = e.clientY - st.startY;
+    st.active = false;
+    st.pointerId = null;
+    e.currentTarget.releasePointerCapture?.(e.pointerId);
+    setIsDraggingMini(false);
+
+    if (didMove) {
+      const finalPos = clampMiniPos(st.origX + dx, st.origY + dy);
+      setMiniPos(finalPos);
+      try {
+        localStorage.setItem(MINI_POS_KEY, JSON.stringify(finalPos));
+      } catch {}
+    } else {
+      togglePlay();
+    }
+  };
+
+  const dispatchSwipe = (type, payload = {}) => {
+    window.dispatchEvent(new CustomEvent('vs-yt-swipe', { detail: { type, ...payload } }));
+  };
+
+  const goNextVersion = () => {
+    if (candidates.length < 2) return;
+    autoSkipsRef.current = 0;
+    setError('');
+    setActiveIdx((i) => (i + 1) % candidates.length);
+  };
+
+  return (
+    <div
+      ref={dockRef}
+      className={`ytf-dock ${isInline ? 'is-inline' : 'is-mini'} ${isDraggingMini ? 'is-dragging' : ''}`}
+      style={inlineStyle}
+      role="region"
+      aria-label={`YouTube player for ${ytTrack.name}`}
+    >
+      <div className="ytf-video-box">
+        <div ref={playerContainerRef} className="ytf-iframe-host" />
+
+        {/* Transparent gesture shield: tap directly on video to play/pause, swipe directly across video! */}
+        {isInline && !loading && !error && (
+          <div
+            className="ytf-gesture-layer"
+            aria-label="Tap to play or pause, swipe to skip"
+            onClick={() => {
+              if (gestureHandlersRef.current.moved) {
+                gestureHandlersRef.current.moved = false;
+                return;
+              }
+              togglePlay();
+            }}
+            onTouchStart={(e) => {
+              const t = e.touches?.[0];
+              if (!t) return;
+              gestureHandlersRef.current = {
+                x: t.clientX,
+                y: t.clientY,
+                moved: false,
+                locked: false,
+                isHorizontal: false,
+              };
+              dispatchSwipe('start', { clientX: t.clientX, clientY: t.clientY });
+            }}
+            onTouchMove={(e) => {
+              const t = e.touches?.[0];
+              if (!t) return;
+              const dx = t.clientX - gestureHandlersRef.current.x;
+              const dy = t.clientY - gestureHandlersRef.current.y;
+              if (!gestureHandlersRef.current.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+                gestureHandlersRef.current.locked = true;
+                gestureHandlersRef.current.isHorizontal = Math.abs(dx) > Math.abs(dy);
+              }
+              if (gestureHandlersRef.current.isHorizontal) {
+                gestureHandlersRef.current.moved = true;
+              }
+              dispatchSwipe('move', { clientX: t.clientX, clientY: t.clientY });
+            }}
+            onTouchEnd={() => dispatchSwipe('end')}
+            onTouchCancel={() => dispatchSwipe('end')}
+          />
+        )}
+
+        {loading && (
+          <div className="ytf-overlay">
+            <span className="ytf-spinner" />
+          </div>
+        )}
+
+        {!loading && error && (
+          <div className="ytf-overlay">
+            <p className="ytf-err-text">{error}</p>
+            <div className="ytf-err-actions">
+              {candidates.length > 1 && (
+                <button type="button" className="ytf-retry-btn" onClick={goNextVersion}>
+                  Next version
+                </button>
+              )}
+              {!broaderTried && (
+                <button type="button" className="ytf-retry-btn" onClick={() => runSearch('topic')}>
+                  <FaRedo size={9} /> Topic
+                </button>
+              )}
+              {activeCandidate?.videoId && (
+                <a
+                  href={`https://www.youtube.com/watch?v=${activeCandidate.videoId}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="ytf-retry-btn"
+                >
+                  <FaExternalLinkAlt size={9} /> YT
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        {!isInline && !loading && !error && (
+          <div
+            className="ytf-mini-drag-layer"
+            aria-label="Drag to move mini video, tap to play or pause"
+            onPointerDown={handleMiniPointerDown}
+            onPointerMove={handleMiniPointerMove}
+            onPointerUp={handleMiniPointerUp}
+            onPointerCancel={handleMiniPointerUp}
+          />
+        )}
+
+        {!isInline && (
+          <div className="ytf-mini-controls">
+            <button
+              type="button"
+              className="ytf-mini-btn"
+              onClick={openFullPlayer}
+              aria-label="Expand player"
+              title="Expand player"
+            >
+              <FaExpandAlt size={10} />
+            </button>
+            <button
+              type="button"
+              className="ytf-mini-btn"
+              onClick={closeYouTubeFull}
+              aria-label="Close video"
+              title="Close video"
+            >
+              <FaTimes size={11} />
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default YouTubeFallbackModal;

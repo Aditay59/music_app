@@ -14,6 +14,7 @@ import {
   FaShareSquare,
   FaPlusSquare,
   FaSyncAlt,
+  FaChevronDown,
 } from 'react-icons/fa';
 import { generateFunkyName, getOrCreateUserName } from '../utils/funkyName';
 import apiClient, { FALLBACK_COVER } from '../Spotify/Spotify';
@@ -41,6 +42,7 @@ const Profile = ({ demo, onSignOut }) => {
   );
   const [installPrompt, setInstallPrompt] = useState(() => window.__vsInstallPrompt || null);
   const [showInstallGuide, setShowInstallGuide] = useState(false);
+  const [eqOpen, setEqOpen] = useState(false);
 
   const ua = window.navigator.userAgent || '';
   const isIOS =
@@ -133,6 +135,12 @@ const Profile = ({ demo, onSignOut }) => {
     sessionStorage.removeItem('vs_home_discover_v1');
     sessionStorage.removeItem('vs_home_discover_v2');
     sessionStorage.removeItem('vs_home_discover_v3');
+    sessionStorage.removeItem('vs_home_regional_v1');
+    sessionStorage.removeItem('vs_yt_search_backoff_v1');
+    localStorage.removeItem('vs_home_yt_v1');
+    localStorage.removeItem('vs_home_yt_v2');
+    localStorage.removeItem('vs_home_yt_v3');
+    localStorage.removeItem('vs_home_yt_lang_v1');
     flash('Home shelves will refresh next time you open Library.');
   };
 
@@ -214,127 +222,20 @@ const Profile = ({ demo, onSignOut }) => {
         </div>
       </div>
 
-      <div className="profile-stats-grid">
-        <div className="profile-stat-card">
-          <p className="profile-stat-num">{playlists.length}</p>
-          <p className="profile-stat-lbl">Playlists</p>
-        </div>
-        <div className="profile-stat-card">
-          <p className="profile-stat-num">{likedTracks.length}</p>
-          <p className="profile-stat-lbl">Liked Songs</p>
-        </div>
-        <div className="profile-stat-card">
-          <p className="profile-stat-num">{recentTracks.length}</p>
-          <p className="profile-stat-lbl">Recent Tracks</p>
-        </div>
-      </div>
-
-      <div className="profile-card eq-card">
-        <div className="eq-header">
-          <div>
-            <h3 className="section-label" style={{ marginBottom: 2, display: 'flex', alignItems: 'center', gap: 7 }}>
-              <FaSlidersH size={12} style={{ color: '#1db954' }} />
-              Audio Equalizer
-            </h3>
-            <p className="profile-row-sub">
-              5-band sound shaping · live on iTunes, Audius &amp; local tracks
-            </p>
+      {/* Top spotlight banner: Add to Home Screen */}
+      <div className={`profile-install-banner ${isInstalled ? 'is-installed' : ''}`}>
+        <div className="profile-install-banner-row">
+          <div className="profile-install-icon-wrap" aria-hidden="true">
+            <FaMobileAlt size={17} />
           </div>
-          <div className="eq-header-actions">
-            <button
-              type="button"
-              className="compact-import-btn"
-              onClick={resetEq}
-              title="Reset to Flat"
-              aria-label="Reset equalizer to Flat"
-            >
-              <FaUndo size={10} /> Reset
-            </button>
-            <button
-              type="button"
-              className={`autoplay-pill ${eq.enabled ? 'active' : ''}`}
-              onClick={toggleEq}
-            >
-              {eq.enabled ? 'ON' : 'OFF'}
-            </button>
-          </div>
-        </div>
-
-        <div className="eq-presets">
-          {Object.keys(EQ_PRESETS).map((name) => (
-            <button
-              key={name}
-              type="button"
-              className={`eq-preset-chip ${eq.enabled && eq.preset === name ? 'active' : ''}`}
-              onClick={() => applyEqPreset(name)}
-            >
-              {name}
-            </button>
-          ))}
-          {eq.enabled && eq.preset === 'Custom' && (
-            <span className="eq-preset-chip custom">Custom</span>
-          )}
-        </div>
-
-        <div className={`eq-bands ${eq.enabled ? '' : 'dimmed'}`}>
-          {EQ_BANDS.map((band, idx) => {
-            const val = eq.gains[idx] ?? 0;
-            const pct = ((val + 12) / 24) * 100;
-            return (
-              <div key={band.freq} className="eq-band">
-                <span className="eq-db">{val > 0 ? `+${val}` : val}</span>
-                <div className="eq-slider-slot">
-                  <input
-                    type="range"
-                    min={-12}
-                    max={12}
-                    step={0.5}
-                    value={val}
-                    style={{ '--eq-pct': `${pct}%` }}
-                    className="eq-slider"
-                    aria-label={`${band.label} gain`}
-                    onChange={(e) => setEqBand(idx, e.target.value)}
-                  />
-                </div>
-                <span className="eq-freq">{band.label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="profile-card">
-        <h3 className="section-label" style={{ marginBottom: 4 }}>Preferences</h3>
-
-        <div className="profile-row">
-          <div>
-            <p className="profile-row-title">
-              <FaInfinity size={12} style={{ marginRight: 6, color: '#1db954' }} />
-              Infinity Autoplay
+          <div className="profile-install-copy">
+            <p className="profile-install-title">
+              {isInstalled ? 'VibeStream App Installed' : 'Add to Home Screen'}
             </p>
-            <p className="profile-row-sub">
-              Automatically queue similar songs when Up Next finishes
-            </p>
-          </div>
-          <button
-            type="button"
-            className={`autoplay-pill ${autoplay ? 'active' : ''}`}
-            onClick={toggleAutoplay}
-          >
-            {autoplay ? 'ON' : 'OFF'}
-          </button>
-        </div>
-
-        <div className="profile-row">
-          <div>
-            <p className="profile-row-title">
-              <FaMobileAlt size={12} style={{ marginRight: 7, color: '#38bdf8' }} />
-              Add to Home Screen
-            </p>
-            <p className="profile-row-sub">
+            <p className="profile-install-sub">
               {isInstalled
-                ? 'Installed as an app on this device'
-                : 'Use VibeStream fullscreen like a native app'}
+                ? 'Running as a standalone app on this device'
+                : 'Launch fullscreen like a native app in one tap'}
             </p>
           </div>
           {isInstalled ? (
@@ -347,7 +248,7 @@ const Profile = ({ demo, onSignOut }) => {
               className="fav-play-all profile-install-btn"
               onClick={handleAddToHomeScreen}
             >
-              Add
+              Add App
             </button>
           )}
         </div>
@@ -385,6 +286,154 @@ const Profile = ({ demo, onSignOut }) => {
             )}
           </div>
         )}
+      </div>
+
+      <div className="profile-stats-grid">
+        <div className="profile-stat-card">
+          <p className="profile-stat-num">{playlists.length}</p>
+          <p className="profile-stat-lbl">Playlists</p>
+        </div>
+        <div className="profile-stat-card">
+          <p className="profile-stat-num">{likedTracks.length}</p>
+          <p className="profile-stat-lbl">Liked Songs</p>
+        </div>
+        <div className="profile-stat-card">
+          <p className="profile-stat-num">{recentTracks.length}</p>
+          <p className="profile-stat-lbl">Recent Tracks</p>
+        </div>
+      </div>
+
+      <div className={`profile-card eq-card eq-accordion ${eqOpen ? 'is-open' : ''}`}>
+        <div
+          role="button"
+          tabIndex={0}
+          className="eq-accordion-trigger"
+          aria-expanded={eqOpen}
+          onClick={() => setEqOpen((o) => !o)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setEqOpen((o) => !o);
+            }
+          }}
+        >
+          <div className="eq-trigger-left">
+            <div className="eq-icon-badge" aria-hidden="true">
+              <FaSlidersH size={13} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div className="eq-title-line">
+                <h3 className="section-label" style={{ marginBottom: 0 }}>
+                  Audio Equalizer
+                </h3>
+                <span className={`eq-status-chip ${eq.enabled ? 'active' : ''}`}>
+                  {eq.enabled ? eq.preset : 'Off'}
+                </span>
+              </div>
+              <p className="profile-row-sub">
+                {eqOpen
+                  ? '5-band sound shaping · live on iTunes, Audius & local tracks'
+                  : 'Tap to customize 5-band bass, vocal & treble sliders'}
+              </p>
+            </div>
+          </div>
+
+          <div className="eq-header-actions">
+            <button
+              type="button"
+              className={`autoplay-pill ${eq.enabled ? 'active' : ''}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleEq();
+              }}
+            >
+              {eq.enabled ? 'ON' : 'OFF'}
+            </button>
+            <span className={`eq-chevron ${eqOpen ? 'open' : ''}`} aria-hidden="true">
+              <FaChevronDown size={13} />
+            </span>
+          </div>
+        </div>
+
+        <div className={`eq-accordion-body ${eqOpen ? 'open' : ''}`}>
+          <div className="eq-accordion-inner">
+            <div className="eq-presets-row">
+              <div className="eq-presets">
+                {Object.keys(EQ_PRESETS).map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    className={`eq-preset-chip ${eq.enabled && eq.preset === name ? 'active' : ''}`}
+                    onClick={() => applyEqPreset(name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+                {eq.enabled && eq.preset === 'Custom' && (
+                  <span className="eq-preset-chip custom">Custom</span>
+                )}
+              </div>
+              <button
+                type="button"
+                className="compact-import-btn"
+                onClick={resetEq}
+                title="Reset to Flat"
+                aria-label="Reset equalizer to Flat"
+              >
+                <FaUndo size={10} /> Reset
+              </button>
+            </div>
+
+            <div className={`eq-bands ${eq.enabled ? '' : 'dimmed'}`}>
+              {EQ_BANDS.map((band, idx) => {
+                const val = eq.gains[idx] ?? 0;
+                const pct = ((val + 12) / 24) * 100;
+                return (
+                  <div key={band.freq} className="eq-band">
+                    <span className="eq-db">{val > 0 ? `+${val}` : val}</span>
+                    <div className="eq-slider-slot">
+                      <input
+                        type="range"
+                        min={-12}
+                        max={12}
+                        step={0.5}
+                        value={val}
+                        style={{ '--eq-pct': `${pct}%` }}
+                        className="eq-slider"
+                        aria-label={`${band.label} gain`}
+                        onChange={(e) => setEqBand(idx, e.target.value)}
+                      />
+                    </div>
+                    <span className="eq-freq">{band.label}</span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="profile-card">
+        <h3 className="section-label" style={{ marginBottom: 4 }}>Preferences</h3>
+
+        <div className="profile-row">
+          <div>
+            <p className="profile-row-title">
+              <FaInfinity size={12} style={{ marginRight: 6, color: '#1db954' }} />
+              Infinity Autoplay
+            </p>
+            <p className="profile-row-sub">
+              Automatically queue similar songs when Up Next finishes
+            </p>
+          </div>
+          <button
+            type="button"
+            className={`autoplay-pill ${autoplay ? 'active' : ''}`}
+            onClick={toggleAutoplay}
+          >
+            {autoplay ? 'ON' : 'OFF'}
+          </button>
+        </div>
 
         <div className="profile-row">
           <div>

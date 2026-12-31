@@ -26,6 +26,7 @@ import AudioPlayer from '../components/AudioPlayer';
 import ProgressCircle from '../components/ProgressCircle';
 import WavyTimeline from '../components/WavyTimeline';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
+import ArtistLinks from '../components/ArtistLinks';
 import Queue from '../components/Queue';
 import LyricsPanel from '../components/LyricsPanel';
 import SongCard from '../components/SongCard';
@@ -68,6 +69,7 @@ const Player = () => {
     currentIndex,
     setCurrentIndex,
     currentTrack,
+    ytTrack,
     closeFullPlayer,
     queueTitle,
     isPlaying,
@@ -94,6 +96,13 @@ const Player = () => {
 
   const [loading, setLoading] = useState(false);
   const [sheet, setSheet] = useState(null); // null | 'lyrics' | 'queue' | 'more'
+  useEffect(() => {
+    if (sheet) document.body.dataset.sheetOpen = 'true';
+    else delete document.body.dataset.sheetOpen;
+    return () => {
+      delete document.body.dataset.sheetOpen;
+    };
+  }, [sheet]);
   const [showVolume, setShowVolume] = useState(false);
   const [canSetVolume] = useState(() => supportsSoftwareVolume());
   const volumeWrapRef = useRef(null);
@@ -167,6 +176,81 @@ const Player = () => {
     artTouchRef.current = { x: t.clientX, y: t.clientY, moved: false, locked: false, isHorizontal: false, span };
   };
 
+  const setYtSwipeVars = (dx = 0, span = 324) => {
+    const root = document.documentElement.style;
+    const r = Math.min(1, Math.abs(dx) / span);
+    const tilt = Math.max(-14, Math.min(14, dx * 0.048));
+    root.setProperty('--yt-swipe-x', `${dx}px`);
+    root.setProperty('--yt-swipe-y', `${Math.abs(dx) * 0.03}px`);
+    root.setProperty('--yt-swipe-rot', `${tilt}deg`);
+    root.setProperty('--yt-swipe-scale', `${1 - 0.12 * r}`);
+    root.setProperty('--yt-swipe-op', `${Math.max(0.32, 1 - 0.56 * r)}`);
+  };
+
+  useEffect(() => {
+    if (!ytTrack) setYtSwipeVars(0);
+  }, [ytTrack, currentTrack?.id]);
+
+  // Listen to gestures captured directly over the live YouTube video shield!
+  useEffect(() => {
+    const onYtSwipe = (ev) => {
+      const d = ev?.detail;
+      if (!d) return;
+      if (d.type === 'start') {
+        const span = getSlideSpan();
+        artTouchRef.current = {
+          x: d.clientX,
+          y: d.clientY,
+          moved: false,
+          locked: false,
+          isHorizontal: false,
+          span,
+        };
+      } else if (d.type === 'move') {
+        if (artPhase === 'settling') return;
+        const dx = d.clientX - artTouchRef.current.x;
+        const dy = d.clientY - artTouchRef.current.y;
+        if (!artTouchRef.current.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+          artTouchRef.current.locked = true;
+          artTouchRef.current.isHorizontal = Math.abs(dx) > Math.abs(dy);
+        }
+        if (artTouchRef.current.isHorizontal) {
+          artTouchRef.current.moved = true;
+          setArtPhase('dragging');
+          const limit = artTouchRef.current.span || 324;
+          const clamped = Math.max(-limit, Math.min(limit, dx * (hasAdjacent ? 1 : 0.28)));
+          setArtDragX(clamped);
+          setYtSwipeVars(clamped, limit);
+        }
+      } else if (d.type === 'end') {
+        if (!artTouchRef.current.moved) {
+          setArtPhase('idle');
+          setYtSwipeVars(0);
+          return;
+        }
+        const dx = artDragX;
+        const threshold = Math.max(54, (artTouchRef.current.span || 300) * 0.22);
+        if (artTouchRef.current.isHorizontal && hasAdjacent) {
+          if (dx <= -threshold && nextTrack) {
+            commitSwipe(-1);
+            return;
+          }
+          if (dx >= threshold && prevTrack) {
+            commitSwipe(1);
+            return;
+          }
+        }
+        setArtPhase('settling');
+        setArtDragX(0);
+        setYtSwipeVars(0);
+        if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
+        artCommitTimerRef.current = setTimeout(() => setArtPhase('idle'), 240);
+      }
+    };
+    window.addEventListener('vs-yt-swipe', onYtSwipe);
+    return () => window.removeEventListener('vs-yt-swipe', onYtSwipe);
+  });
+
   const handleArtTouchMove = (e) => {
     if (artPhase === 'settling') return;
     const t = e.touches?.[0];
@@ -183,7 +267,9 @@ const Player = () => {
       const limit = artTouchRef.current.span;
       // Gentle rubber-band resistance if there's only 1 track in queue
       const factor = hasAdjacent ? 1 : 0.28;
-      setArtDragX(Math.max(-limit, Math.min(limit, dx * factor)));
+      const clamped = Math.max(-limit, Math.min(limit, dx * factor));
+      setArtDragX(clamped);
+      if (ytTrack) setYtSwipeVars(clamped, limit);
     }
   };
 
@@ -191,9 +277,11 @@ const Player = () => {
     const span = artTouchRef.current.span || getSlideSpan();
     setArtPhase('settling');
     setArtDragX(dir * span);
+    if (ytTrack) setYtSwipeVars(dir * span, span);
     if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
     artCommitTimerRef.current = setTimeout(() => {
       swipeCommittedRef.current = true;
+      setYtSwipeVars(0);
       if (dir === -1) {
         handleNext(false);
       } else {
@@ -213,6 +301,7 @@ const Player = () => {
     // Pure tap (no horizontal drag): never enter 'settling' so onClick toggles play/pause reliably!
     if (!artTouchRef.current.moved) {
       setArtPhase('idle');
+      setYtSwipeVars(0);
       return;
     }
     const dx = artDragX;
@@ -229,6 +318,7 @@ const Player = () => {
     }
     setArtPhase('settling');
     setArtDragX(0);
+    setYtSwipeVars(0);
     if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
     artCommitTimerRef.current = setTimeout(() => {
       setArtPhase('idle');
@@ -360,7 +450,7 @@ const Player = () => {
           </div>
         </div>
 
-        {/* Center Hero Album Art (tactile stacked card-deck swipe + ambient glow + reflection) */}
+        {/* Center Hero: pure in-flow 3-card swipe deck for BOTH album art and live YouTube video! */}
         <div className="mnp-hero">
           <div
             className="mnp-art-carousel-viewport"
@@ -499,33 +589,39 @@ const Player = () => {
                         opacity: autoTransition ? undefined : centerOpacity,
                       }}
                     >
-                      <button
-                        type="button"
-                        className={`mnp-artwork-wrap ${isPlaying ? 'playing' : 'paused'}`}
-                        onClick={handleArtClick}
-                        aria-label={isPlaying ? 'Pause' : 'Play'}
-                      >
-                        <img
-                          src={cover}
-                          alt={currentTrack.name}
-                          className="mnp-artwork-img"
-                          draggable={false}
-                          onError={(e) => {
-                            e.currentTarget.src = FALLBACK_COVER;
-                          }}
-                        />
-                        <span className="mnp-art-sheen" aria-hidden="true" />
-                        {!isPlaying && (
-                          <span className="mnp-art-paused-badge" aria-hidden="true">
-                            <IoMdPlay size={30} style={{ marginLeft: 3 }} />
-                          </span>
-                        )}
-                      </button>
-                      <div
-                        className={`mnp-art-reflection ${isPlaying ? 'playing' : 'paused'}`}
-                        style={{ backgroundImage: `url("${cover}")` }}
-                        aria-hidden="true"
-                      />
+                      {ytTrack ? (
+                        <div className="yt-inline-slot-mobile" data-yt-slot="mobile" />
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className={`mnp-artwork-wrap ${isPlaying ? 'playing' : 'paused'}`}
+                            onClick={handleArtClick}
+                            aria-label={isPlaying ? 'Pause' : 'Play'}
+                          >
+                            <img
+                              src={cover}
+                              alt={currentTrack.name}
+                              className="mnp-artwork-img"
+                              draggable={false}
+                              onError={(e) => {
+                                e.currentTarget.src = FALLBACK_COVER;
+                              }}
+                            />
+                            <span className="mnp-art-sheen" aria-hidden="true" />
+                            {!isPlaying && (
+                              <span className="mnp-art-paused-badge" aria-hidden="true">
+                                <IoMdPlay size={30} style={{ marginLeft: 3 }} />
+                              </span>
+                            )}
+                          </button>
+                          <div
+                            className={`mnp-art-reflection ${isPlaying ? 'playing' : 'paused'}`}
+                            style={{ backgroundImage: `url("${cover}")` }}
+                            aria-hidden="true"
+                          />
+                        </>
+                      )}
                     </div>
 
                     {autoTransition && (
@@ -569,28 +665,12 @@ const Player = () => {
         <div className="mnp-meta-row">
           <div className="mnp-meta-text">
             <p className="mnp-title">{currentTrack.name}</p>
-            {(() => {
-              const primaryArtist = currentTrack.artists?.[0]?.name || '';
-              const clickable =
-                Boolean(primaryArtist) &&
-                primaryArtist !== 'Local File' &&
-                primaryArtist !== 'Unknown Artist';
-              return clickable ? (
-                <button
-                  type="button"
-                  className="mnp-artist artist-link-btn"
-                  onClick={() => {
-                    closeFullPlayer();
-                    navigate('/search', { state: { q: primaryArtist } });
-                  }}
-                  title={`View popular songs by ${primaryArtist}`}
-                >
-                  {artists}
-                </button>
-              ) : (
-                <p className="mnp-artist">{artists || 'Unknown Artist'}</p>
-              );
-            })()}
+            <ArtistLinks
+              artists={currentTrack.artists}
+              className="mnp-artist"
+              separator=", "
+              onBeforeNavigate={closeFullPlayer}
+            />
           </div>
           <div className="mnp-meta-actions">
             {albumRouteId && (
