@@ -1,0 +1,499 @@
+/* Loaded LAST in main.jsx so responsive breakpoints cleanly override component stylesheets. */
+
+@media (max-width: 1024px) {
+  .screen-container {
+    padding: 22px 20px 32px;
+    gap: 18px;
+  }
+
+  .screen-header {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .player-screen {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  /* Unwrap left/right columns on tablet & phone so Lyrics & Up Next stay right below Player! */
+  .left-player-body,
+  .right-player-body {
+    display: contents;
+  }
+
+  .player-body {
+    order: 1;
+  }
+
+  .songcard-body {
+    order: 2;
+  }
+
+  .queue-container {
+    order: 3;
+  }
+
+  .widget-body {
+    order: 4;
+  }
+
+  .library-body,
+  .result-wrapper {
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 14px;
+  }
+}
+
+@media (max-width: 720px) {
+  /* Lock app frame to physical viewport (fixes iOS 16+ standalone PWA top Dynamic Island & bottom gap!) */
+  .main-body {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .content-area {
+    order: 1;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: auto;
+    width: 100%;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px;
+  }
+
+  .content-area.with-miniplayer {
+    padding-bottom: 4px;
+  }
+
+  .content-area > .screen-container {
+    border-radius: 18px;
+    padding: 18px 14px 28px;
+    gap: 16px;
+  }
+
+  .screen-title {
+    font-size: 1.55rem;
+  }
+
+  .screen-subtitle {
+    font-size: 0.82rem;
+  }
+
+  .search-bar-wrap {
+    max-width: 100%;
+  }
+
+  .filter-tabs {
+    flex-wrap: wrap;
+  }
+
+  .create-pl-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .library-body,
+  .result-wrapper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+  }
+
+  .playlist-card,
+  .song-container {
+    padding: 10px;
+    border-radius: 14px;
+  }
+
+  .quick-picks-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Native app-style bottom navigation bar flush against the physical bottom edge */
+  .sidebar-container {
+    order: 3;
+    position: relative;
+    z-index: 60;
+    flex-shrink: 0;
+    width: 100%;
+    height: auto;
+    min-height: calc(58px + env(safe-area-inset-bottom, 0px));
+    padding: 8px 8px max(12px, env(safe-area-inset-bottom, 0px));
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-around;
+    background: rgba(10, 13, 21, 0.96);
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+  }
+
+  .sidebar-top {
+    display: none;
+  }
+
+  .sidebar-nav,
+  .sidebar-bottom {
+    display: contents;
+  }
+
+  .sidebar-link {
+    width: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .btn-body {
+    width: 54px;
+    height: 46px;
+    border-radius: 12px;
+    gap: 2px;
+  }
+
+  .btn-title {
+    display: block;
+    font-size: 0.62rem;
+  }
+
+  /* Mini-player sits in flex flow between content-area and bottom nav (never overlaps!) */
+  .miniplayer {
+    order: 2;
+    position: relative;
+    left: auto;
+    right: auto;
+    bottom: auto;
+    flex-shrink: 0;
+    margin: 4px 8px 6px;
+    width: auto;
+    height: 64px;
+    padding: 0 12px;
+    border-radius: 15px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+
+  .mini-cover {
+    width: 42px;
+    height: 42px;
+  }
+
+  .mini-controls {
+    gap: 8px;
+  }
+
+  .mini-progress-row,
+  .mini-right {
+    display: none;
+  }
+
+  /* Install banner sits neatly above mini-player */
+  .install-banner {
+    left: 10px;
+    right: 10px;
+    bottom: calc(142px + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* Player screen mobile polish */
+  .player-body {
+    padding: 18px 14px;
+    gap: 18px;
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .player-left-body .progress-circle,
+  .player-left-body .progress-circle svg {
+    width: 205px !important;
+    height: 205px !important;
+  }
+
+  .player-right-body {
+    width: 100%;
+    gap: 14px;
+  }
+
+  .player-title-row {
+    flex-direction: column;
+    align-items: center;
+    width: 100%;
+  }
+
+  .player-title-wrap {
+    width: 100%;
+  }
+
+  .song-title-tip-wrap::after {
+    left: 50%;
+    transform: translateX(-50%) translateY(4px);
+    text-align: center;
+    max-width: 86vw;
+  }
+
+  .song-title-tip-wrap:hover::after {
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .controls-volume-row {
+    justify-content: center;
+  }
+
+  .controls-wrapper {
+    flex-direction: column;
+    width: 100%;
+    gap: 10px;
+  }
+
+  .controls-primary {
+    width: 100%;
+    justify-content: center;
+    gap: 24px;
+  }
+
+  .controls-secondary {
+    width: 100%;
+    justify-content: center;
+    gap: 18px;
+  }
+
+  .play-pause-btn {
+    width: 50px;
+    height: 50px;
+  }
+
+  .action-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  .action-btn.small {
+    width: 34px;
+    height: 34px;
+  }
+
+  .volume-box {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .volume-slider {
+    width: 130px;
+  }
+
+  /* Liked Songs mobile rows */
+  .fav-hero {
+    padding: 16px;
+    gap: 14px;
+    flex-direction: column;
+    text-align: center;
+  }
+
+  .profile-hero-meta {
+    width: 100%;
+    align-items: center;
+    text-align: center;
+  }
+
+  .profile-name-row,
+  .profile-name-form {
+    justify-content: center;
+  }
+
+  .profile-name-title {
+    font-size: 1.45rem;
+  }
+
+  .profile-stat-card {
+    padding: 12px 8px;
+  }
+
+  .profile-stat-num {
+    font-size: 1.3rem;
+  }
+
+  .profile-stat-lbl {
+    font-size: 0.72rem;
+  }
+
+  .fav-hero-icon {
+    width: 64px;
+    height: 64px;
+  }
+
+  .fav-filter {
+    max-width: 100%;
+  }
+
+  .track-table-head,
+  .track-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 8px 6px;
+  }
+
+  .track-table.reorderable .track-table-head,
+  .track-table.reorderable .track-row {
+    grid-template-columns: 22px minmax(0, 1fr) auto;
+  }
+
+  .track-actions {
+    gap: 2px;
+  }
+
+  .track-actions .card-like-btn {
+    width: 26px;
+    height: 26px;
+  }
+
+  .track-actions .track-muted {
+    min-width: 34px;
+    font-size: 0.74rem;
+  }
+
+  .col-drag {
+    display: none !important;
+  }
+
+  .col-album,
+  .col-date {
+    display: none;
+  }
+
+  .track-thumb {
+    width: 38px;
+    height: 38px;
+  }
+
+  .lib-header-actions {
+    flex-wrap: wrap;
+  }
+
+  .compact-import-btn,
+  .fav-play-all {
+    padding: 8px 13px;
+    font-size: 0.78rem;
+  }
+
+  .add-pl-popover {
+    width: 190px;
+    right: -8px;
+  }
+
+  .login-card {
+    padding: 26px 20px;
+    border-radius: 20px;
+  }
+
+  .widget-body {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 380px) {
+  .controls-primary {
+    gap: 18px;
+  }
+  .controls-secondary {
+    gap: 14px;
+  }
+  .btn-body {
+    width: 46px;
+  }
+  .btn-title {
+    font-size: 0.56rem;
+  }
+}
+
+@media (min-width: 1560px) {
+  .library-body,
+  .result-wrapper {
+    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+    gap: 20px;
+  }
+}
+
+/* Ensure iOS Home Screen standalone app stretches all the way to the physical bottom edge */
+@media (max-width: 720px) and (display-mode: standalone),
+       (max-width: 720px) and (display-mode: fullscreen) {
+  .main-body,
+  .full-player-overlay {
+    height: 100vh !important;
+    min-height: 100vh !important;
+  }
+}
+
+/* Bulletproof horizontal-overflow prevention on all cards, grids, and flex items */
+.screen-container,
+.lib-section,
+.library-body,
+.result-wrapper,
+.quick-picks-grid,
+.playlist-card,
+.song-container,
+.quick-pick-card,
+.track-table,
+.track-row,
+.track-main,
+.screen-header,
+.lib-header-actions {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.screen-container {
+  overflow-x: hidden !important;
+}
+
+.playlist-card,
+.song-container,
+.quick-pick-card {
+  overflow: hidden;
+}
+
+@media (max-width: 720px) {
+  .content-area {
+    overflow-x: hidden;
+    min-width: 0;
+  }
+
+  .quick-picks-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    width: 100%;
+  }
+
+  .library-body,
+  .result-wrapper {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    width: 100%;
+  }
+
+  .quick-pick-card {
+    width: 100%;
+    padding: 8px 10px 8px 8px;
+  }
+
+  .quick-pick-play {
+    display: none; /* saves horizontal width on compact mobile rows */
+  }
+}
+
+/* Clean Spotify mobile style: skip floating play buttons on touchscreens (whole card is tappable) */
+@media (hover: none), (max-width: 720px) {
+  .playlist-play-fab,
+  .quick-pick-play {
+    display: none !important;
+  }
+
+  .playlist-del-fab {
+    opacity: 1;
+    width: 26px;
+    height: 26px;
+  }
+}

@@ -1,55 +1,175 @@
+import { useEffect, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Library from './Library';
-// import Feed from './Feed';
 import Search from './Search';
 import Player from './Player';
 import Favourites from './Favourites';
-import '../styles/Home.css';
+import PlaylistDetail from './PlaylistDetail';
+import Profile from './Profile';
 import Sidebar from '../components/Sidebar';
-import Login from '../auth/login';
-import { useEffect, useState } from 'react';
-import { setClientToken } from '../Spotify/Spotify';
+import MiniPlayer from '../components/MiniPlayer';
+import Login from '../auth/Login';
+import { LocalLibraryProvider } from '../context/LocalLibraryContext';
+import { PlayerProvider, usePlayer } from '../context/PlayerContext';
+import {
+  clearAuth,
+  enableDemoMode,
+  exchangeCodeForToken,
+  getStoredToken,
+  isDemoMode,
+  isTokenExpired,
+  refreshAccessToken,
+  setOnUnauthorized,
+} from '../Spotify/Spotify';
+import '../styles/Home.css';
+
+const AppShell = ({ freeMode, onSignOut, onSwitchToFree }) => {
+  const { currentTrack, isPlayerExpanded } = usePlayer();
+  const showMiniPlayer = !!currentTrack && !isPlayerExpanded;
+  const coverUrl = currentTrack?.album?.images?.[0]?.url;
+
+  return (
+    <div className="main-body">
+      {coverUrl && (
+        <div
+          className="ambient-backdrop"
+          style={{ backgroundImage: `url("${coverUrl}")` }}
+        />
+      )}
+      <Sidebar demo={freeMode} onSignOut={onSignOut} />
+      <div className={`content-area ${showMiniPlayer ? 'with-miniplayer' : ''}`}>
+        <Routes>
+          <Route path="/" element={<Library onSwitchToFree={onSwitchToFree} />} />
+          <Route path="/search" element={<Search onSwitchToFree={onSwitchToFree} />} />
+          <Route path="/favourites" element={<Favourites onSwitchToFree={onSwitchToFree} />} />
+          <Route path="/playlist/:id" element={<PlaylistDetail />} />
+          <Route path="/profile" element={<Profile demo={freeMode} onSignOut={onSignOut} />} />
+          <Route path="*" element={<Library onSwitchToFree={onSwitchToFree} />} />
+        </Routes>
+      </div>
+      {showMiniPlayer && <MiniPlayer />}
+      {isPlayerExpanded && (
+        <div className="full-player-overlay">
+          {coverUrl && (
+            <div
+              className="ambient-backdrop"
+              style={{ backgroundImage: `url("${coverUrl}")`, opacity: 0.72 }}
+            />
+          )}
+          <div className="full-player-overlay-inner">
+            <Player />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const Home = () => {
+  const [token, setToken] = useState('');
+  const [freeMode, setFreeMode] = useState(false);
+  const [initializing, setInitializing] = useState(true);
+  const [authError, setAuthError] = useState('');
 
-  const [token, setToken] = useState("");
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      setToken('');
+      setFreeMode(false);
+      setAuthError('Your Spotify session expired. Please sign in again.');
+    });
 
-  useEffect(() =>{
+    async function initAuth() {
+      const params = new URLSearchParams(window.location.search);
+      const code = params.get('code');
+      const errorParam = params.get('error');
 
-    const token = window.localStorage.getItem("token");
-    const hash = window.location.hash;
-    window.location.hash = "";
+      if (errorParam) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        setAuthError(errorParam);
+        setInitializing(false);
+        return;
+      }
 
-    if(!token && hash) {
-      // const hash = window.location.hash;
-      const _token = hash.split('&')[0].split('=')[1];
-      window.localStorage.setItem("token", _token);
-      setToken(_token);
-      setClientToken(_token);
-    } else {
-      setToken(token);
-      setClientToken(token);
+      if (code) {
+        window.history.replaceState({}, document.title, window.location.pathname);
+        try {
+          const newToken = await exchangeCodeForToken(code);
+          setToken(newToken);
+          setFreeMode(false);
+          setAuthError('');
+        } catch (err) {
+          clearAuth();
+          setAuthError(err.message || 'Could not complete Spotify login.');
+        }
+        setInitializing(false);
+        return;
+      }
+
+      if (isDemoMode()) {
+        setFreeMode(true);
+        setInitializing(false);
+        return;
+      }
+
+      const existing = getStoredToken();
+      if (existing) {
+        if (isTokenExpired()) {
+          const refreshed = await refreshAccessToken();
+          if (refreshed) setToken(refreshed);
+          else clearAuth();
+        } else {
+          setToken(existing);
+        }
+      }
+
+      setInitializing(false);
     }
-    
-  },[])
-/**
-* <Route path='/feed' element={<Feed />} /> 
-* */ 
-  return (
-    !token ?
-    <Login /> :
-    <Router>
-      <div className='main-body'>
-        <Sidebar />
-        <Routes>
-          <Route path='/' element={<Library />} />
-          <Route path='/search' element={<Search />} />
-          <Route path='/player' element={<Player />} />
-          <Route path='/favourites' element={<Favourites />} />
-        </Routes> 
-      </div>
-    </Router>
-  )
-}
 
-export default Home
+    initAuth();
+  }, []);
+
+  const handleEnterFreeMode = () => {
+    enableDemoMode();
+    setAuthError('');
+    setToken('');
+    setFreeMode(true);
+  };
+
+  const handleSignOut = () => {
+    clearAuth();
+    setToken('');
+    setFreeMode(false);
+    window.history.replaceState({}, document.title, '/');
+  };
+
+  if (initializing) {
+    return (
+      <div className="login-page">
+        <div className="boot-spinner" />
+        <p style={{ color: '#94a3b8', marginTop: 14, fontSize: 13 }}>
+          Loading VibeStream…
+        </p>
+      </div>
+    );
+  }
+
+  if (!token && !freeMode) {
+    return <Login authError={authError} onEnterFreeMode={handleEnterFreeMode} />;
+  }
+
+  return (
+    <Router>
+      <LocalLibraryProvider>
+        <PlayerProvider>
+          <AppShell
+            freeMode={freeMode}
+            onSignOut={handleSignOut}
+            onSwitchToFree={handleEnterFreeMode}
+          />
+        </PlayerProvider>
+      </LocalLibraryProvider>
+    </Router>
+  );
+};
+
+export default Home;

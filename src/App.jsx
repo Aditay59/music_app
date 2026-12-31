@@ -1,14 +1,14 @@
-
-import './styles/App.css'
-import Home from './screens/Home'
+import './styles/App.css';
+import Home from './screens/Home';
+import InstallPrompt from './components/InstallPrompt';
 
 function App() {
-
   return (
     <>
-    <Home />
+      <Home />
+      <InstallPrompt />
     </>
-  )
+  );
 }
 
-export default App
+export default App;

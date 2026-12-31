@@ -1,0 +1,86 @@
+.install-banner {
+  position: fixed;
+  right: 18px;
+  bottom: 94px;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(390px, calc(100vw - 24px));
+  padding: 11px 13px;
+  border-radius: 16px;
+  background: rgba(14, 18, 28, 0.94);
+  border: 1px solid rgba(29, 185, 84, 0.35);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.58);
+  animation: installSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.install-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.install-title {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+.install-sub {
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.install-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #1db954, #10b981);
+  color: #07100a;
+  font-size: 0.78rem;
+  font-weight: 800;
+  padding: 8px 14px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s, filter 0.14s;
+}
+
+.install-action-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.install-close-btn {
+  border: none;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+}
+
+.install-close-btn:hover {
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+@keyframes installSlideUp {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 720px) {
+  .install-banner {
+    left: 12px;
+    right: 12px;
+    bottom: 92px;
+  }
+}

@@ -1,43 +1,155 @@
 .controls-wrapper {
-    width: 60%;
-    margin: 0px;
-    display: flex;
-    align-items: center;
-    justify-content: space-evenly;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.controls-primary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+
+.controls-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
 }
 
 .action-btn {
-    width: 50px;
-    height: 50px;
-    border-radius: 20px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.3s ease-in-out;
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s, color 0.16s, transform 0.14s;
+}
+
+.action-btn.small {
+  width: 36px;
+  height: 36px;
+  color: #94a3b8;
 }
 
 .action-btn:hover {
-    transform: scale(1.1);
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+}
+
+.action-btn.active-toggle {
+  color: #1db954 !important;
+  background: rgba(29, 185, 84, 0.14);
+}
+
+.repeat-one-dot {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  font-size: 9px;
+  font-weight: 800;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: #1db954;
+  color: #07100a;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 
 .play-pause-btn {
-    width: 70px;
-    height: 70px;
-    border-radius: 30px;
-    background-color: #c96850;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.3s ease-in-out;
-    box-shadow: inset -4px -4px 10px #55291e, inset 4px 4px 10px 1px #ffae9a;
-}
-
-.play-pause-btn.active {
-    box-shadow: inset -4px -4px 10px #ff8769, inset 4px 4px 10px 1px #753d30;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: none;
+  background: #1db954;
+  color: #090b10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 10px 26px rgba(29, 185, 84, 0.36);
+  transition: transform 0.15s, filter 0.15s;
 }
 
 .play-pause-btn:hover {
-    transform: scale(1.1);
+  transform: scale(1.06);
+  filter: brightness(1.08);
+}
+
+.play-pause-btn.active {
+  box-shadow: 0 12px 32px rgba(29, 185, 84, 0.5);
+}
+
+/* Instant custom glass tooltips (zero native browser delay!) */
+.tip-btn {
+  position: relative;
+}
+
+.tip-btn::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 9px);
+  transform: translateX(-50%) translateY(4px);
+  background: rgba(9, 11, 18, 0.94);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 7px;
+  padding: 4px 9px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s ease, transform 0.08s ease;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  z-index: 120;
+}
+
+.tip-btn:hover::after,
+.tip-btn:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* Play button buffering spinner & pulse */
+.play-pause-btn.loading,
+.mini-play-btn.loading {
+  animation: btnPulse 1.1s ease-in-out infinite;
+}
+
+.btn-loader-ring {
+  width: 22px;
+  height: 22px;
+  border: 2.8px solid rgba(7, 16, 10, 0.25);
+  border-top-color: #07100a;
+  border-radius: 50%;
+  animation: ctrlSpin 0.7s linear infinite;
+}
+
+.btn-loader-ring.small {
+  width: 15px;
+  height: 15px;
+  border-width: 2.2px;
+}
+
+@keyframes ctrlSpin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes btnPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(29, 185, 84, 0.55); }
+  50% { box-shadow: 0 0 0 10px rgba(29, 185, 84, 0); }
 }

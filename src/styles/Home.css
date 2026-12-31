@@ -1,7 +1,119 @@
 .main-body {
-    height: 100vh;
-    width: 100vw;
-    background-color: #E99D72;
-    border-radius: 30px;
-    display: flex;
+  position: relative;
+  height: 100vh;
+  width: 100vw;
+  display: flex;
+  background: var(--bg-base);
+  overflow: hidden;
+}
+
+.ambient-backdrop {
+  position: fixed;
+  inset: -40px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(88px) saturate(1.35) brightness(0.28);
+  opacity: 0.62;
+  pointer-events: none;
+  z-index: 0;
+  transition: background-image 0.6s ease;
+}
+
+.content-area {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  height: 100vh;
+  overflow: hidden;
+  padding: 12px 12px 12px 0;
+}
+
+.content-area > .screen-container {
+  background: var(--bg-panel);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+.content-area.with-miniplayer {
+  padding-bottom: 92px;
+}
+
+@media (max-width: 720px) {
+  .main-body {
+    flex-direction: column;
+  }
+  .content-area {
+    padding: 0 8px 8px;
+    height: auto;
+    flex: 1;
+  }
+  .content-area.with-miniplayer {
+    padding-bottom: 92px;
+  }
+}
+
+/* Full-screen Now Playing Overlay (replaces separate /player route!) */
+.full-player-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: #090b10;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  overflow: hidden;
+  animation: overlaySlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.full-player-overlay-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1380px;
+  height: 100%;
+  padding: 16px;
+  overflow-y: auto;
+}
+
+.full-player-overlay-inner > .screen-container {
+  background: rgba(14, 18, 28, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 24px;
+  backdrop-filter: blur(26px);
+  -webkit-backdrop-filter: blur(26px);
+  min-height: 100%;
+  height: auto;
+}
+
+@keyframes overlaySlideUp {
+  from {
+    opacity: 0.7;
+    transform: translateY(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 720px) {
+  .full-player-overlay {
+    position: fixed;
+    inset: 0;
+    height: 100%;
+    width: 100%;
+  }
+  .full-player-overlay-inner {
+    padding: 0;
+  }
+  .full-player-overlay-inner > .screen-container.mobile-now-playing {
+    background: rgba(8, 10, 16, 0.42);
+    border: none;
+    border-radius: 0;
+    height: 100%;
+    gap: 0;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 18px max(28px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  }
 }
