@@ -1,32 +1,45 @@
-import { useLocation } from 'react-router-dom';
-import '../styles/songcard.css';
+import { useState } from 'react';
 import Albumimage from './Albumimage';
 import Albuminfo from './Albuminfo';
+import LyricsPanel from './LyricsPanel';
+import { FALLBACK_COVER } from '../Spotify/Spotify';
+import '../styles/songcard.css';
 
-const SongCard = ({album, total}) => {
+const SongCard = ({ track }) => {
+  const [mode, setMode] = useState('album'); // 'album' | 'lyrics'
+  const src = track?.album?.images?.[0]?.url || FALLBACK_COVER;
 
-  const { state } = useLocation();
+  return (
+    <div className="songcard-body">
+      <div className="side-panel-toggle" style={{ width: '100%' }}>
+        <button
+          type="button"
+          className={`side-panel-btn ${mode === 'album' ? 'active' : ''}`}
+          onClick={() => setMode('album')}
+        >
+          Album
+        </button>
+        <button
+          type="button"
+          className={`side-panel-btn ${mode === 'lyrics' ? 'active' : ''}`}
+          onClick={() => setMode('lyrics')}
+        >
+          Lyrics
+        </button>
+      </div>
 
-    // console.log(album);
-    // console.log(total);
-    var src;
-
-    if(state?.isPlaylist===true) {
-      src = album?.images[0]?.url;
-    } else {
-      src = total[0]?.album?.images[0]?.url;
-    }
-
-    const isPlaylist = state?.isPlaylist === true;
-
-   
-
-    return (
-      <div className='songcard-body'> 
-      <Albumimage url={src} />
-      <Albuminfo album={album} total={total} />
+      {mode === 'album' ? (
+        <>
+          <Albumimage url={src} />
+          <Albuminfo album={track?.album} total={track ? [track] : []} />
+        </>
+      ) : (
+        <div className="songcard-lyrics-slot">
+          <LyricsPanel embedded />
+        </div>
+      )}
     </div>
-  )
-}
+  );
+};
 
 export default SongCard;

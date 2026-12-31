@@ -1,0 +1,214 @@
+.lyrics-container {
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lyrics-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.lyrics-reset-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lyrics-reset-btn:hover {
+  background: rgba(56, 189, 248, 0.24);
+}
+
+.lyrics-offset-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lyrics-offset-label,
+.lyrics-offset-val {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.lyrics-offset-val {
+  min-width: 38px;
+  text-align: right;
+}
+
+.lyrics-scroll {
+  position: relative;
+  max-height: 310px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+  scroll-behavior: smooth;
+}
+
+.lyric-line {
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: rgba(226, 232, 240, 0.48);
+  font-size: 0.96rem;
+  font-weight: 600;
+  line-height: 1.4;
+  transition: color 0.18s ease, background 0.18s ease, transform 0.18s ease;
+}
+
+.lyric-line:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(248, 250, 252, 0.9);
+}
+
+.lyric-line.past {
+  color: rgba(226, 232, 240, 0.34);
+}
+
+.lyric-line.active {
+  color: #ffffff;
+  font-size: 1.08rem;
+  font-weight: 800;
+  background: linear-gradient(90deg, rgba(29, 185, 84, 0.18), rgba(56, 189, 248, 0.08));
+  transform: scale(1.01);
+  transform-origin: left center;
+}
+
+.lyric-time {
+  font-size: 0.68rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: #64748b;
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 0.14s;
+}
+
+.lyric-line:hover .lyric-time,
+.lyric-line.active .lyric-time {
+  opacity: 1;
+}
+
+.lyrics-plain {
+  white-space: pre-wrap;
+  line-height: 1.75;
+  font-size: 0.9rem;
+  color: #cbd5e1;
+  padding: 4px 2px;
+}
+
+.lyrics-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 44px 16px;
+  color: var(--text-muted);
+  font-size: 0.86rem;
+  text-align: center;
+}
+
+.lyrics-loading {
+  padding: 8px 2px;
+}
+
+/* Segmented toggle in right player column */
+.side-panel-toggle {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border);
+}
+
+.side-panel-btn {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 8px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.side-panel-btn:hover {
+  color: var(--text-main);
+}
+
+.side-panel-btn.active {
+  background: linear-gradient(135deg, rgba(29, 185, 84, 0.25), rgba(56, 189, 248, 0.18));
+  color: #ffffff;
+  border: 1px solid rgba(29, 185, 84, 0.35);
+}
+
+.lyrics-container.embedded {
+  background: transparent;
+  border: none;
+  padding: 0;
+  width: 100%;
+}
+
+.lyrics-container.embedded .lyrics-scroll {
+  max-height: 260px;
+}
+
+.songcard-lyrics-slot {
+  width: 100%;
+}
+
+.lyrics-nudge-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.lyrics-nudge-btn {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cbd5e1;
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.14s, color 0.14s;
+}
+
+.lyrics-nudge-btn:hover {
+  background: rgba(29, 185, 84, 0.22);
+  border-color: rgba(29, 185, 84, 0.5);
+  color: #fff;
+}

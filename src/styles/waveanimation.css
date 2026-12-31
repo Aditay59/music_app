@@ -1,92 +1,48 @@
 .box-container {
-    display: flex;
-    justify-content: space-between;
-    height: 54px;
-    --gutter: 8px;
-    --boxSize: 4px;
-    width: calc((var(--boxSize) + var(--gutter)) * 13);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  gap: 5px;
 }
 
 .box {
-    transform: scale(.4);
-    height: 100%;
-    width: var(--boxSize);
-    background: linear-gradient(40deg, #364662 20%, #c96850 100%) no-repeat;
-    border-radius: 18px;
+  transform: scaleY(0.35);
+  height: 100%;
+  width: 4px;
+  background: linear-gradient(180deg, #1db954 0%, #38bdf8 100%);
+  border-radius: 99px;
+  transition: transform 0.2s ease;
 }
 
 .box.active {
-    animation-duration: 1.2s;
-    animation-timing-function: ease-in-out;
-    animation-iteration-count: infinite;
+  animation-duration: 1.05s;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
 }
 
-.box1 {
-    animation: quiet;
-}
-
-.box2 {
-    animation: normal;
-}
-
-.box3 {
-    animation: quiet;
-}
-
-.box4 {
-    animation: loud;
-}
-
-.box5 {
-    animation: quiet;
-}
-
-.box6 {
-    animation: normal;
-}
-
-.box7 {
-    animation: quiet;
-}
+.box1 { animation-name: quiet; }
+.box2 { animation-name: normal; animation-delay: 0.12s; }
+.box3 { animation-name: quiet; animation-delay: 0.22s; }
+.box4 { animation-name: loud; animation-delay: 0.08s; }
+.box5 { animation-name: quiet; animation-delay: 0.18s; }
+.box6 { animation-name: normal; animation-delay: 0.28s; }
+.box7 { animation-name: quiet; animation-delay: 0.14s; }
 
 @keyframes quiet {
-    25%{
-        transform: scale(.6);
-    }
-
-    50% {
-        transform: scale(.4);
-    }
-
-    75% {
-        transform: scale(.8);
-    }
+  25% { transform: scaleY(0.55); }
+  50% { transform: scaleY(0.3); }
+  75% { transform: scaleY(0.75); }
 }
 
 @keyframes normal {
-    25%{
-        transform: scale(1);
-    }
-
-    50% {
-        transform: scale(.4);
-    }
-
-    75% {
-        transform: scale(.6);
-    }
+  25% { transform: scaleY(0.9); }
+  50% { transform: scaleY(0.35); }
+  75% { transform: scaleY(0.65); }
 }
 
 @keyframes loud {
-    25%{
-        transform: scale(1);
-    }
-
-    50% {
-        transform: scale(.4);
-    }
-
-    75% {
-        transform: scale(1.3);
-    }
+  25% { transform: scaleY(1); }
+  50% { transform: scaleY(0.35); }
+  75% { transform: scaleY(1.1); }
 }

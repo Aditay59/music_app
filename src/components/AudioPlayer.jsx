@@ -1,162 +1,227 @@
-import '../styles/audioplayer.css';
+import { useNavigate } from 'react-router-dom';
+import { FaHeart, FaRegHeart, FaExternalLinkAlt, FaSpotify, FaCompressAlt } from 'react-icons/fa';
+import { IoMdVolumeHigh, IoMdVolumeOff } from 'react-icons/io';
 import ProgressCircle from './ProgressCircle';
-// import PropTypes from 'prop-types';
-import WaveAnimation from './WaveAnimation';
+import WavyTimeline from './WavyTimeline';
 import Controls from './Controls';
-import { useEffect, useRef, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { usePlayer } from '../context/PlayerContext';
+import { FALLBACK_COVER, formatTime, isDemoMode } from '../Spotify/Spotify';
+import AddToPlaylistMenu from './AddToPlaylistMenu';
+import '../styles/audioplayer.css';
 
-const AudioPlayer = ({currentTrack,currentIndex, setCurrentIndex, total}) => {
+const AudioPlayer = () => {
+  const navigate = useNavigate();
+  const {
+    currentTrack,
+    closeFullPlayer,
+    isPlaying,
+    isLoading,
+    progress,
+    duration,
+    volume,
+    isMuted,
+    isShuffle,
+    repeatMode,
+    repeatRemaining,
+    useEmbed,
+    setUseEmbed,
+    audioError,
+    isLiked,
+    togglePlay,
+    handleNext,
+    handlePrev,
+    seekTo,
+    setVolume,
+    toggleMute,
+    toggleShuffle,
+    cycleRepeat,
+    bumpRepeatSong,
+    toggleLike,
+  } = usePlayer();
 
-  // const location = useLocation();
-  const { state } = useLocation();
-  const isPlaylist = state?.isPlaylist === true;
+  if (!currentTrack) return null;
 
-  const [isPlaying, setIsPlaying] = useState(true);
-  const [trackProgress, setTrackProgress] = useState(0);
-  var audioSrc;
-  const audioRef = useRef(new Audio());
- 
-  const previewUrl = isPlaylist ? total[currentIndex]?.track.preview_url : total[0]?.preview_url;
-
-  // audioSrc = total[currentIndex]?.track.preview_url;
-
-  // const audioRef = useRef(new Audio(total[0]?.track.preview_url));
-
-  const intervalRef = useRef();
-  const isReady = useRef(false);
-  const {duration} = audioRef.current;
-
-  const currentPercentage = duration ? (trackProgress / duration) * 100 : 0;
-
-  const startTimer = () =>{
-    clearInterval(intervalRef.current);
-    
-    intervalRef.current = setInterval(() =>{
-      if(audioRef.current.ended) {
-        handleNext();
-      } else {
-        setTrackProgress(audioRef.current.currentTime);
-      }
-    },[1000])
-  }
-
-
-  useEffect(()=>{
-    if(audioRef.current.src) {
-      if(isPlaying && audioRef.current) {
-        audioRef.current = new Audio(previewUrl);
-        audioRef.current.play();
-        startTimer();
-      } else {
-        clearInterval(intervalRef.current);
-        audioRef.current.pause();
-      }
-    } else {
-      if(isPlaying && audioRef.current) {
-        audioRef.current = new Audio(previewUrl);
-        audioRef.current.play();
-        startTimer();
-      } else {
-        clearInterval(intervalRef.current);
-        audioRef.current.pause();
-      }
-    }
-    
-  },[isPlaying]);
-
-  useEffect(()=>{
-    audioRef.current.pause();
-    audioRef.current = new Audio(previewUrl);
-    
-    setTrackProgress(audioRef.current.currentTime);
-
-    if(isReady.current) {
-      audioRef.current.play();
-      setIsPlaying(true);
-      startTimer();
-    } else {
-      isReady.current = true;
-    }
-  },[currentIndex])
-
-  useEffect(()=>{
-    return ()=>{
-      audioRef.current.pause();
-      clearInterval(intervalRef.current)
-    }
-  },[])
-
-  const handleNext = () =>{
-    if(currentIndex < total.length - 1) {
-      setCurrentIndex(currentIndex + 1);
-    } else {
-      setCurrentIndex(0);
-    }
-  }
-
-  const handlePrev = () =>{
-    if(currentIndex - 1 < 0) {
-      setCurrentIndex(total.length - 1);
-    } else {
-      setCurrentIndex(currentIndex - 1);
-    }
-  }
-
-  const addZero = (n) =>{
-    return n > 9 ? "" + n : "0" + n;
-  }
-
-    const artists = [];
-    if(isPlaylist) {
-      currentTrack?.album?.artists.forEach((artist)=>{
-        artists.push(artist.name);
-    })
-    } else {
-      total[0]?.album?.artists.forEach((artist)=>{
-        artists.push(artist.name);
-    })
-    }
-    
+  const cover = currentTrack.album?.images?.[0]?.url || FALLBACK_COVER;
+  const artists = (currentTrack.artists || []).map((a) => a.name).join(' · ');
+  const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
+  const liked = isLiked(currentTrack.id);
+  const isSpotifyTrack = currentTrack.source === 'spotify';
+  const isAudiusTrack = currentTrack.source === 'audius';
 
   return (
-    <div className='player-body'>
-        <div className='player-left-body'>
-            <ProgressCircle 
-            percentage={currentPercentage} 
-            isPlaying={true}
-            image={isPlaylist? currentTrack?.album?.images[0]?.url : total[0]?.album?.images[0].url}
-            size={300}
-            color="#c96850" 
-            />
-        </div>
-        <div className='player-right-body'>
-            <p className='song-title'> { isPlaylist? currentTrack?.name : total[0]?.name} </p>
-            <p className='song-artist'> {artists.join(' | ')} </p>
-            <div className='player-right-bottom'>
-              <div className='song-duration'>
-                <p className='duration'> 0:{addZero(Math.round(trackProgress))} </p>
-                <WaveAnimation isPlaying={isPlaying} />
-                <p className='duration'>0:30</p>
+    <div className="player-body">
+      <div className="player-left-body">
+        <ProgressCircle
+          percentage={useEmbed ? 100 : pct}
+          duration={duration}
+          isPlaying={isPlaying && !useEmbed}
+          isLoading={isLoading && !useEmbed}
+          image={cover}
+          size={240}
+          onSeek={!useEmbed ? seekTo : undefined}
+          onTogglePlay={!useEmbed ? togglePlay : undefined}
+        />
+      </div>
+
+      <div className="player-right-body">
+        <div className="player-title-row">
+          <div className="player-title-wrap">
+            <div className="song-title-tip-wrap" data-tooltip={currentTrack.name}>
+              <p className="song-title">{currentTrack.name}</p>
+            </div>
+            <p className="song-artist" title={artists || 'Unknown Artist'}>
+              {artists || 'Unknown Artist'}
+            </p>
+          </div>
+          <div className="player-title-actions">
+            {isDemoMode() && (
+              <div className="player-chip-btn" title="Add to playlist">
+                <AddToPlaylistMenu track={currentTrack} />
               </div>
-              <Controls 
-              isPlaying={isPlaying}
-              setIsPlaying={setIsPlaying}
-              handleNext={handleNext}
-              handlePrev={handlePrev}
-              total={total}
+            )}
+            <button
+              type="button"
+              className={`player-chip-btn ${liked ? 'liked' : ''}`}
+              onClick={() => toggleLike(currentTrack)}
+              title={liked ? 'Remove from Liked Songs' : 'Like Song'}
+            >
+              {liked ? <FaHeart size={15} /> : <FaRegHeart size={15} />}
+            </button>
+            {currentTrack.external_url && (
+              <a
+                href={currentTrack.external_url}
+                target="_blank"
+                rel="noreferrer"
+                className="player-chip-btn tip-btn"
+                data-tooltip={
+                  isAudiusTrack
+                    ? 'Open on Audius'
+                    : isSpotifyTrack
+                      ? 'Open in Spotify'
+                      : 'Open in Apple Music'
+                }
+                aria-label="Open track externally"
+              >
+                <FaExternalLinkAlt size={13} />
+              </a>
+            )}
+            <button
+              type="button"
+              className="player-chip-btn tip-btn"
+              onClick={closeFullPlayer}
+              data-tooltip="Minimize to Mini-Player"
+              aria-label="Minimize to Mini-Player"
+            >
+              <FaCompressAlt size={13} />
+            </button>
+          </div>
+        </div>
+
+        {useEmbed ? (
+          <div className="embed-wrap">
+            <div className="embed-note">
+              <FaSpotify size={13} color="#1db954" />
+              <span>
+                {audioError ||
+                  'Playing via official Spotify Embed (Spotify restricts raw 30s MP3 preview URLs on newer apps).'}
+              </span>
+              {currentTrack.preview_url && (
+                <button
+                  type="button"
+                  className="embed-switch-btn"
+                  onClick={() => setUseEmbed(false)}
+                >
+                  Use Custom Player
+                </button>
+              )}
+            </div>
+            <iframe
+              key={currentTrack.id}
+              title={currentTrack.name}
+              src={`https://open.spotify.com/embed/track/${currentTrack.id}?utm_source=generator&theme=0`}
+              width="100%"
+              height="152"
+              frameBorder="0"
+              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+              loading="lazy"
+              style={{ borderRadius: 14 }}
+            />
+            <div className="embed-nav-row">
+              <Controls
+                isPlaying={false}
+                togglePlay={() => {}}
+                handleNext={handleNext}
+                handlePrev={handlePrev}
+                isShuffle={isShuffle}
+                toggleShuffle={toggleShuffle}
+                repeatMode={repeatMode}
+                repeatRemaining={repeatRemaining}
+                cycleRepeat={cycleRepeat}
+                bumpRepeatSong={bumpRepeatSong}
+                compact
               />
             </div>
-        </div>
-    </div>
-  )
-}
+          </div>
+        ) : (
+          <div className="player-right-bottom">
+            <div className="song-duration">
+              <span className="duration">{formatTime(progress)}</span>
+              <WavyTimeline
+                progress={progress}
+                duration={duration}
+                isPlaying={isPlaying}
+                isLoading={isLoading}
+                onSeek={seekTo}
+              />
+              <span className="duration">{formatTime(duration)}</span>
+            </div>
 
-// AudioPlayer.propTypes = {
-//     currentTrack: PropTypes.any.isRequired,
-//     currentIndex:PropTypes.any.isRequired,
-//     setCurrentIndex: PropTypes.any.isRequired,
-//     total: PropTypes.any.isRequired,
-//   };
+            <div className="controls-volume-row">
+              <Controls
+                isPlaying={isPlaying}
+                isLoading={isLoading}
+                togglePlay={togglePlay}
+                handleNext={handleNext}
+                handlePrev={handlePrev}
+                isShuffle={isShuffle}
+                toggleShuffle={toggleShuffle}
+                repeatMode={repeatMode}
+                repeatRemaining={repeatRemaining}
+                cycleRepeat={cycleRepeat}
+                bumpRepeatSong={bumpRepeatSong}
+              />
+
+              <div className="volume-box">
+                <button
+                  type="button"
+                  className="mini-icon-btn tip-btn"
+                  onClick={toggleMute}
+                  data-tooltip={isMuted || volume === 0 ? 'Unmute (M)' : 'Mute (M)'}
+                  aria-label={isMuted || volume === 0 ? 'Unmute' : 'Mute'}
+                >
+                  {isMuted || volume === 0 ? (
+                    <IoMdVolumeOff size={18} />
+                  ) : (
+                    <IoMdVolumeHigh size={18} />
+                  )}
+                </button>
+                <input
+                  type="range"
+                  className="seek-slider volume-slider"
+                  min={0}
+                  max={1}
+                  step={0.02}
+                  value={isMuted ? 0 : volume}
+                  onChange={(e) => setVolume(Number(e.target.value))}
+                  style={{ '--pct': `${(isMuted ? 0 : volume) * 100}%` }}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
 
 export default AudioPlayer;

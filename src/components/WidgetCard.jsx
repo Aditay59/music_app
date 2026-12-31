@@ -1,50 +1,55 @@
-import { IconContext } from 'react-icons';
-import '../styles/widgetscard.css';
 import WidgetEntry from './WidgetEntry';
-import { FiChevronRight } from 'react-icons/fi';
+import { FALLBACK_COVER } from '../Spotify/Spotify';
+import '../styles/widgetscard.css';
 
-const WidgetCard = ({title,similar, featured, newRelease }) => {
+const WidgetCard = ({ title, tracks, featured, newRelease, onTrackClick, onPlaylistClick }) => {
   return (
-    <div className='widgetcard-body'>
-        <p className='widget-title'> {title} </p>
-        {
-            similar ? 
-            similar?.map((artist, index) => (
-                <WidgetEntry 
-                title={artist?.name}
-                subtitle={artist?.followers?.total + " Followers"}
-                image={artist?.images[2]?.url}
-                key={index}
-                />
-            ))
-            : featured ?
-            featured?.map((playlist, index)=>(
-                <WidgetEntry
-                title={playlist?.name}
-                subtitle={playlist?.tracks?.total + "Songs"}
-                image={playlist?.images[0]?.url}
-                key={index}
-                 />
-            )) 
-            :newRelease ?
-            newRelease?.map((album, index)=>(
-                <WidgetEntry 
-                title={album?.name}
-                subtitle={album?.artists[0]?.name}
-                image={album?.images[2]?.url}
-                key={index}
-                />
-            )) : null}
-            
-            <div className='widget-fade'>
-                <div className='fade-btn'>
-                    <IconContext.Provider value={{size: "30px", color: "#c4d0e3"}}>
-                        <FiChevronRight />
-                    </IconContext.Provider>
-                </div>
-            </div>
+    <div className="widgetcard-body">
+      <p className="widget-title">{title}</p>
+
+      {tracks?.map((track, index) => (
+        <div
+          key={track.id || index}
+          className="widget-clickable"
+          onClick={() => onTrackClick?.(index)}
+        >
+          <WidgetEntry
+            title={track?.name}
+            subtitle={(track?.artists || []).map((a) => a.name).join(', ')}
+            image={track?.album?.images?.[2]?.url || track?.album?.images?.[0]?.url || FALLBACK_COVER}
+          />
+        </div>
+      ))}
+
+      {featured?.map((playlist, index) => {
+        const songCount = Array.isArray(playlist?.tracks)
+          ? playlist.tracks.length
+          : (playlist?.tracks?.total ?? 0);
+        return (
+          <div
+            key={playlist.id || index}
+            className="widget-clickable"
+            onClick={() => onPlaylistClick?.(playlist.id)}
+          >
+            <WidgetEntry
+              title={playlist?.name}
+              subtitle={`${songCount} song${songCount === 1 ? '' : 's'}`}
+              image={playlist?.images?.[0]?.url || FALLBACK_COVER}
+            />
+          </div>
+        );
+      })}
+
+      {newRelease?.map((album, index) => (
+        <WidgetEntry
+          key={album.id || index}
+          title={album?.name}
+          subtitle={album?.artists?.[0]?.name || 'Album'}
+          image={album?.images?.[2]?.url || album?.images?.[0]?.url || FALLBACK_COVER}
+        />
+      ))}
     </div>
-  )
-}
+  );
+};
 
 export default WidgetCard;

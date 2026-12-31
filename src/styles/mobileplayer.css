@@ -1,0 +1,420 @@
+/* Native Apple Music / Spotify-style mobile Now Playing screen (≤ 720px only) */
+
+.mobile-now-playing {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0 !important;
+  min-height: 100%;
+  height: 100%;
+  width: 100%;
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 18px max(28px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  overflow: hidden;
+  box-sizing: border-box;
+  isolation: isolate;
+}
+
+.mnp-backdrop {
+  position: absolute;
+  inset: -24px;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(18px) saturate(1.3) brightness(0.55);
+  transform: scale(1.1);
+  pointer-events: none;
+  transition: background-image 0.45s ease;
+}
+
+.mnp-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 9, 15, 0.22) 0%,
+    rgba(6, 9, 15, 0.38) 55%,
+    rgba(6, 9, 15, 0.72) 100%
+  );
+}
+
+.mobile-now-playing > :not(.mnp-backdrop):not(.mnp-sheet-backdrop):not(.mnp-topbar):not(.mnp-bottom-bar) {
+  position: relative;
+  z-index: 1;
+}
+
+.mnp-topbar {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0 6px;
+  flex-shrink: 0;
+}
+
+.mnp-icon-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.mnp-icon-btn.liked {
+  color: #1db954;
+}
+
+.mnp-header-center {
+  text-align: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.mnp-eyebrow {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(226, 232, 240, 0.65);
+}
+
+.mnp-context {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+/* Center the Vinyl Player cleanly inside the mobile hero viewport */
+.mnp-hero {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  padding: 10px 0;
+  min-height: 0;
+}
+
+.mnp-hero .progress-circle {
+  margin: 0 auto;
+}
+
+.mnp-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  flex-shrink: 0;
+}
+
+.mnp-meta-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.mnp-title {
+  font-size: 1.32rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mnp-artist {
+  font-size: 0.92rem;
+  color: rgba(226, 232, 240, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 2px;
+}
+
+.mnp-meta-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+/* Timeline block */
+.mnp-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.mnp-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  color: rgba(226, 232, 240, 0.65);
+  font-variant-numeric: tabular-nums;
+  padding: 0 2px;
+}
+
+/* Exact Spotify/Apple Music 5-button balanced transport row */
+.mnp-transport {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  align-items: center;
+  justify-items: center;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.mnp-ctrl-btn {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.mnp-ctrl-btn.active {
+  color: #1db954;
+}
+
+.mnp-play-btn {
+  width: 66px;
+  height: 66px;
+  border-radius: 50%;
+  border: none;
+  background: #ffffff;
+  color: #090b10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  cursor: pointer;
+}
+
+.mnp-play-btn.loading {
+  opacity: 0.88;
+}
+
+/* Bottom Spotify/Apple Music action bar (Lyrics · Queue · More · Volume) */
+.mnp-bottom-bar {
+  position: relative;
+  z-index: 25;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 12px 6px 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.mnp-volume-popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 12px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(14, 18, 28, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+  z-index: 20;
+  animation: volPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes volPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.mnp-vol-mute-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mnp-vol-slider {
+  flex: 1;
+  min-width: 0;
+  height: 5px;
+  accent-color: #1db954;
+  cursor: pointer;
+}
+
+.mnp-vol-pct {
+  width: 36px;
+  text-align: right;
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: #cbd5e1;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.mnp-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: rgba(226, 232, 240, 0.72);
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 11px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mnp-tab-btn svg {
+  display: block;
+  flex-shrink: 0;
+}
+
+.mnp-tab-btn.active {
+  color: #1db954;
+  background: rgba(29, 185, 84, 0.14);
+}
+
+/* Slide-up overlay sheet for Lyrics / Up Next / More */
+.mnp-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(5, 7, 12, 0.58);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: flex-end;
+}
+
+.mnp-sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: 82vh;
+  background: rgba(14, 18, 28, 0.96);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 24px 24px 0 0;
+  padding: 12px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  box-sizing: border-box;
+  animation: sheetRise 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mnp-sheet .widget-body {
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mnp-sheet .widgetcard-body,
+.mnp-sheet .widget-clickable,
+.mnp-sheet .entry-body,
+.mnp-sheet .entry-right-body {
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
+.mnp-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.24);
+  margin: 0 auto 2px;
+}
+
+.mnp-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mnp-sheet-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.mnp-sheet .lyrics-container,
+.mnp-sheet .queue-container {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
+
+.mnp-sheet .lyrics-scroll,
+.mnp-sheet .queue-list {
+  max-height: 56vh;
+}
+
+@keyframes sheetRise {
+  from { transform: translateY(40px); opacity: 0.6; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.mnp-topbar .add-pl-popover {
+  top: calc(100% + 8px);
+  bottom: auto;
+  right: 0;
+}
+
+/* Keep the full mobile player borderless and edge-to-edge */
+@media (max-width: 720px) {
+  .content-area > .screen-container.mobile-now-playing {
+    background: rgba(10, 13, 21, 0.38);
+    border: none;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top, 0px)) 18px max(28px, calc(12px + env(safe-area-inset-bottom, 0px)));
+  }
+}

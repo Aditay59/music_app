@@ -1,0 +1,25 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[functions]
+  directory = "netlify/functions"
+
+# Serverless proxy avoids Apple's 301 -> musics:// redirect for iPhone Safari User-Agents!
+[[redirects]]
+  from = "/api/itunes/*"
+  to = "/.netlify/functions/itunes/:splat"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/lrclib/*"
+  to = "https://lrclib.net/:splat"
+  status = 200
+  force = true
+
+# SPA fallback so refreshing /playlist/:id, /search, /favourites, or /profile works cleanly
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200

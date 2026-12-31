@@ -1,43 +1,34 @@
 .widgetcard-body {
-width: 24%;
-height: 73%;
-border-radius: 30px;
-background: rgb(30, 42, 62);
-background: linear-gradient(75deg, rgb(40, 58, 88) 0%, rgba(54, 69, 98, 0) 100%);
-padding: 1% 3%;
-cursor: pointer;
-transition: all 0.3s ease-in-out;
-position: relative;
-display: flex;
-flex-direction: column;
-justify-content: center;
-}
-
-.widgetcard-body:hover {
-    transform: scale(1.05);
-}
-
-.widgetcard-body:hover .widget-fade {
-    opacity: 1;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--border);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
 }
 
 .widget-title {
-    font-weight:800;
-    font-size: 16px;
-    color: #c4d0e3;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--text-main);
 }
 
-.widget-fade {
-    opacity: 0;
-    position: absolute;
-    display: flex;
-    align-items: center;
-    justify-content: end;
-    right: 4px;
-    bottom: 0%;
-    border-radius: 30px;
-    height: 40px;
-    width: 94%;
-    background: linear-gradient(180deg, rgba(54, 69, 98, 0) 10%, rgba(54,  69, 98, 1) 100%);
-    transition: all 0.3s ease-in-out;
+.widget-clickable {
+  cursor: pointer;
+  border-radius: 10px;
+  padding: 4px;
+  margin: 0 -4px;
+  min-width: 0;
+  max-width: calc(100% + 8px);
+  overflow: hidden;
+  transition: background 0.15s;
+}
+
+.widget-clickable:hover {
+  background: rgba(255, 255, 255, 0.07);
 }

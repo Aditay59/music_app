@@ -1,44 +1,71 @@
-import '../styles/sidebar.css';
-import SidebarButton from './SidebarButton';
-import { MdFavorite, MdSpaceDashboard } from "react-icons/md";
-import { FaGripfire, FaPlay, FaSignOutAlt, FaSearch }  from "react-icons/fa";
-import { IoLibrary } from "react-icons/io5";
 import { useEffect, useState } from 'react';
-import apiClient,{clearClientToken} from '../Spotify/Spotify';
+import { MdFavorite } from 'react-icons/md';
+import { FaSearch } from 'react-icons/fa';
+import { IoLibrary } from 'react-icons/io5';
+import SidebarButton from './SidebarButton';
+import BrandLogo from './BrandLogo';
+import apiClient, { FALLBACK_COVER } from '../Spotify/Spotify';
+import { DEMO_PROFILE } from '../data/demoData';
+import '../styles/sidebar.css';
 
-// https://avatars.githubusercontent.com/u/5821883?v=4
-const Sidebar = () => {
+const Sidebar = ({ demo }) => {
+  const [profile, setProfile] = useState({
+    name: demo ? 'Listener' : 'Listener',
+    image: demo ? DEMO_PROFILE.images[0].url : FALLBACK_COVER,
+  });
 
-  const [image, setImage] = useState("https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRg3tr9uzXD_2mogufMQ_kJ0zvMWdpa9V-ZmQ&usqp=CAU");
+  useEffect(() => {
+    if (demo) {
+      setProfile({
+        name: 'Profile',
+        image: DEMO_PROFILE.images[0].url,
+      });
+      return;
+    }
 
-  useEffect(() =>{
-    apiClient.get("me").then(response => {
-      setImage(response.data.images[0].url);
-    })
-  },[]);
-
-  const handleSignOut = () =>{
-    localStorage.removeItem('token');
-    clearClientToken();
-    window.location.href = '/';
-  }
+    apiClient
+      .get('me')
+      .then((res) => {
+        setProfile({
+          name: res.data?.display_name || 'Profile',
+          image: res.data?.images?.[0]?.url || FALLBACK_COVER,
+        });
+      })
+      .catch(() => {});
+  }, [demo]);
 
   return (
-    <div className='sidebar-container'>
-      <img src={image} alt='profile' className='profile-img' />
-     
-      <div>
-        {/* <SidebarButton title="Feed" to="/feed" icon={<MdSpaceDashboard />} /> */}
-        <SidebarButton title="Search" to="/search" icon={<FaSearch />} />
-        <SidebarButton title="Player" to="/player" icon={<FaPlay />} />
-        <SidebarButton title="Favourites" to="/favourites" icon={<MdFavorite />} />
-        <SidebarButton title="Library" to="/" icon={<IoLibrary />} />
+    <aside className="sidebar-container">
+      <div className="sidebar-top">
+        <div className="sidebar-brand" title="VibeStream">
+          <BrandLogo size={38} />
+        </div>
       </div>
 
-      <SidebarButton title="Sign Out"  handleSignOut={handleSignOut} icon={<FaSignOutAlt />} />
+      <nav className="sidebar-nav">
+        <SidebarButton title="Library" to="/" icon={<IoLibrary />} />
+        <SidebarButton title="Search" to="/search" icon={<FaSearch />} />
+        <SidebarButton title="Liked" to="/favourites" icon={<MdFavorite />} />
+      </nav>
 
-    </div>
-  )
-}
+      <div className="sidebar-bottom">
+        <SidebarButton
+          title="Profile"
+          to="/profile"
+          icon={
+            <img
+              src={profile.image || FALLBACK_COVER}
+              alt={profile.name}
+              className="profile-nav-avatar"
+              onError={(e) => {
+                e.currentTarget.src = FALLBACK_COVER;
+              }}
+            />
+          }
+        />
+      </div>
+    </aside>
+  );
+};
 
 export default Sidebar;
