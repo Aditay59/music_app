@@ -1,7 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { FaSearch, FaPlay, FaTimes, FaHeart, FaRegHeart } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, extractSpotifyError, formatTime, isDemoMode } from '../Spotify/Spotify';
-import { searchITunesTracks } from '../services/itunesApi';
+import {
+  fetchITunesAlbumTracks,
+  searchITunesAlbums,
+  searchITunesAlbumsByGenre,
+  searchITunesByGenre,
+  searchITunesTracks,
+} from '../services/itunesApi';
 import { fetchTrendingAudius, searchAudiusTracks } from '../services/audiusApi';
 import { usePlayer } from '../context/PlayerContext';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
@@ -12,15 +19,33 @@ const RECENT_KEY = 'vs_recent_searches';
 const QUICK_MOODS = ['Arijit Singh', 'The Weeknd', 'Daft Punk', 'Lo-fi Chill', 'Travis Scott', 'Electronic'];
 
 const Search = ({ onSwitchToFree }) => {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const inputRef = useRef(null);
   const { playTracks, isLiked, toggleLike } = usePlayer();
   const free = isDemoMode();
 
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => location.state?.q || '');
+  const [activeMood, setActiveMood] = useState(() => location.state?.mood || null);
+
+  useEffect(() => {
+    if (location.state?.mood) {
+      setActiveMood(location.state.mood);
+      setQuery('');
+    } else if (location.state?.q) {
+      setActiveMood(null);
+      setQuery(location.state.q);
+    }
+  }, [location.state?.q, location.state?.mood]);
   const [audiusTracks, setAudiusTracks] = useState([]);
   const [itunesTracks, setItunesTracks] = useState([]);
+  const [albums, setAlbums] = useState([]);
   const [spotifyTracks, setSpotifyTracks] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [expanded, setExpanded] = useState({ songs: false, albums: false, audius: false });
+  const [loadingMore, setLoadingMore] = useState({ songs: false, albums: false, audius: false });
+  const [fetchedMore, setFetchedMore] = useState({ songs: false, albums: false, audius: false });
   const [recent, setRecent] = useState(() => {
     try {
       return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
@@ -55,9 +80,39 @@ const Search = ({ onSwitchToFree }) => {
   useEffect(() => {
     const trimmed = query.trim();
     let cancelled = false;
+    setExpanded({ songs: false, albums: false, audius: false });
+    setFetchedMore({ songs: false, albums: false, audius: false });
 
     if (!trimmed) {
       setSpotifyTracks([]);
+      if (free && activeMood) {
+        setLoading(true);
+        setError('');
+        const itGenre = activeMood.itunesGenre || activeMood.label;
+        const auCall = activeMood.audiusGenre
+          ? fetchTrendingAudius(10, activeMood.audiusGenre)
+          : searchAudiusTracks(activeMood.audiusQuery || activeMood.label, 10);
+
+        Promise.allSettled([
+          searchITunesByGenre(itGenre, 18),
+          searchITunesAlbumsByGenre(itGenre, 10),
+          auCall,
+        ])
+          .then(([itRes, alRes, auRes]) => {
+            if (cancelled) return;
+            setItunesTracks(itRes.status === 'fulfilled' ? itRes.value : []);
+            setAlbums(alRes.status === 'fulfilled' ? alRes.value : []);
+            setAudiusTracks(auRes.status === 'fulfilled' ? auRes.value : []);
+          })
+          .finally(() => {
+            if (!cancelled) setLoading(false);
+          });
+        return () => {
+          cancelled = true;
+        };
+      }
+
+      setAlbums([]);
       if (free) {
         setLoading(true);
         Promise.allSettled([
@@ -87,24 +142,36 @@ const Search = ({ onSwitchToFree }) => {
       setError('');
       try {
         if (free) {
-          const [itRes, auRes] = await Promise.allSettled([
+          const [itRes, alRes, auRes] = await Promise.allSettled([
             searchITunesTracks(trimmed, 16),
+            searchITunesAlbums(trimmed, 10),
             searchAudiusTracks(trimmed, 10),
           ]);
           if (cancelled) return;
 
           setItunesTracks(itRes.status === 'fulfilled' ? itRes.value : []);
+          setAlbums(alRes.status === 'fulfilled' ? alRes.value : []);
           setAudiusTracks(auRes.status === 'fulfilled' ? auRes.value : []);
 
-          if (itRes.status === 'rejected' && auRes.status === 'rejected') {
+          if (itRes.status === 'rejected' && alRes.status === 'rejected' && auRes.status === 'rejected') {
             throw itRes.reason;
           }
           saveRecent(trimmed);
         } else {
           const encoded = encodeURIComponent(trimmed);
-          const res = await apiClient.get(`search?q=${encoded}&type=track&limit=20`);
+          const res = await apiClient.get(`search?q=${encoded}&type=track,album&limit=16`);
           if (!cancelled) {
             setSpotifyTracks(res.data?.tracks?.items || []);
+            const spAlbums = (res.data?.albums?.items || []).map((a) => ({
+              id: a.id,
+              name: a.name,
+              artist: (a.artists || []).map((x) => x.name).join(', '),
+              image: a.images?.[0]?.url || '',
+              release_date: a.release_date || '',
+              trackCount: a.total_tracks || 0,
+              source: 'spotify',
+            }));
+            setAlbums(spAlbums);
             saveRecent(trimmed);
           }
         }
@@ -122,11 +189,130 @@ const Search = ({ onSwitchToFree }) => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, free]);
+  }, [query, free, activeMood]);
 
   const handlePlayFromList = (list, idx) => {
     playTracks(list, idx, query ? `Search: ${query}` : 'Discover');
   };
+
+  const handleToggleShowAll = async (section) => {
+    if (expanded[section]) {
+      setExpanded((prev) => ({ ...prev, [section]: false }));
+      return;
+    }
+
+    setExpanded((prev) => ({ ...prev, [section]: true }));
+    if (fetchedMore[section] || !free) return;
+
+    const trimmed = query.trim();
+    setLoadingMore((prev) => ({ ...prev, [section]: true }));
+    try {
+      if (section === 'songs') {
+        const more = activeMood && !trimmed
+          ? await searchITunesByGenre(activeMood.itunesGenre || activeMood.label, 50)
+          : await searchITunesTracks(trimmed || 'top hits 2025', 50);
+        if (more.length) setItunesTracks(more);
+      } else if (section === 'albums') {
+        const more = activeMood && !trimmed
+          ? await searchITunesAlbumsByGenre(activeMood.itunesGenre || activeMood.label, 36)
+          : await searchITunesAlbums(trimmed, 36);
+        if (more.length) setAlbums(more);
+      } else if (section === 'audius') {
+        const more = activeMood && !trimmed
+          ? activeMood.audiusGenre
+            ? await fetchTrendingAudius(30, activeMood.audiusGenre)
+            : await searchAudiusTracks(activeMood.audiusQuery || activeMood.label, 30)
+          : trimmed
+            ? await searchAudiusTracks(trimmed, 30)
+            : await fetchTrendingAudius(30);
+        if (more.length) setAudiusTracks(more);
+      }
+      setFetchedMore((prev) => ({ ...prev, [section]: true }));
+    } catch {
+      // Keep already-loaded results cleanly if load-more fails
+    } finally {
+      setLoadingMore((prev) => ({ ...prev, [section]: false }));
+    }
+  };
+
+  const handlePlayAlbum = async (e, album) => {
+    e.stopPropagation();
+    try {
+      if (free) {
+        const res = await fetchITunesAlbumTracks(album.id);
+        if (res.tracks?.length) {
+          playTracks(res.tracks, 0, album.name);
+        } else {
+          navigate(`/album/${album.id}`);
+        }
+      } else {
+        const res = await apiClient.get(`albums/${album.id}`);
+        const a = res.data;
+        const items = (a.tracks?.items || []).map((t) => ({
+          ...t,
+          album: {
+            id: a.id,
+            name: a.name,
+            release_date: a.release_date || '',
+            images: a.images || [],
+          },
+          source: 'spotify',
+        }));
+        if (items.length) {
+          playTracks(items, 0, a.name);
+        } else {
+          navigate(`/album/${album.id}`);
+        }
+      }
+    } catch {
+      navigate(`/album/${album.id}`);
+    }
+  };
+
+  const renderAlbumCard = (album) => (
+    <div
+      key={`al_${album.id}`}
+      className="song-container"
+      onClick={() => navigate(`/album/${album.id}`)}
+    >
+      <div className="playlist-img-wrap">
+        <img
+          src={album.image || FALLBACK_COVER}
+          alt={album.name}
+          className="playlist-img"
+          onError={(e) => {
+            e.currentTarget.src = FALLBACK_COVER;
+          }}
+        />
+        <button
+          type="button"
+          className="playlist-play-fab"
+          onClick={(e) => handlePlayAlbum(e, album)}
+          title={`Play ${album.name}`}
+          aria-label={`Play ${album.name}`}
+        >
+          <FaPlay size={15} style={{ marginLeft: 2 }} />
+        </button>
+      </div>
+      <div className="card-meta-row">
+        <div style={{ minWidth: 0 }}>
+          <p className="playlist-title">{album.name}</p>
+          <p className="playlist-subtitle">{album.artist}</p>
+        </div>
+      </div>
+      <div className="card-footer">
+        <span className="source-pill-badge album-pill">Album</span>
+        <span>
+          {[
+            album.release_date?.slice(0, 4),
+            album.trackCount ? `${album.trackCount} songs` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ') || '—'}
+        </span>
+      </div>
+    </div>
+  );
 
   const renderCard = (track, idx, list) => {
     const liked = isLiked(track.id);
@@ -194,8 +380,8 @@ const Search = ({ onSwitchToFree }) => {
   };
 
   const hasAnyResults = free
-    ? audiusTracks.length > 0 || itunesTracks.length > 0
-    : spotifyTracks.length > 0;
+    ? audiusTracks.length > 0 || itunesTracks.length > 0 || albums.length > 0
+    : spotifyTracks.length > 0 || albums.length > 0;
 
   return (
     <div className="screen-container">
@@ -204,21 +390,32 @@ const Search = ({ onSwitchToFree }) => {
           <h1 className="screen-title">Search</h1>
           <p className="screen-subtitle">
             {!free
-              ? 'Search via Spotify Web API'
-              : 'Unified search — Audius full songs & iTunes 30s previews'}
+              ? 'Search songs & albums via Spotify Web API'
+              : 'Search songs, albums & artists — iTunes & Audius'}
           </p>
         </div>
       </div>
 
-      <div className="search-bar-wrap">
+      <form
+        className="search-bar-wrap"
+        onSubmit={(e) => {
+          e.preventDefault();
+          inputRef.current?.blur();
+        }}
+      >
         <FaSearch className="search-icon" size={15} />
         <input
+          ref={inputRef}
           className="search-input"
           type="text"
+          enterKeyHint="search"
           autoComplete="off"
           value={query}
           placeholder="Search any song, artist, or album…"
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            if (activeMood) setActiveMood(null);
+            setQuery(e.target.value);
+          }}
         />
         {query && (
           <button
@@ -230,9 +427,48 @@ const Search = ({ onSwitchToFree }) => {
             <FaTimes size={13} />
           </button>
         )}
-      </div>
+      </form>
 
-      {!query && (
+      {activeMood && !query && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <span
+            className="source-pill-badge"
+            style={{
+              background: activeMood.bg,
+              color: '#ffffff',
+              padding: '6px 12px',
+              fontSize: '0.78rem',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              border: '1px solid rgba(255,255,255,0.18)',
+            }}
+          >
+            Genre: {activeMood.label}
+            <button
+              type="button"
+              onClick={() => setActiveMood(null)}
+              aria-label="Clear genre"
+              style={{
+                border: 'none',
+                background: 'rgba(0,0,0,0.3)',
+                color: '#fff',
+                width: 18,
+                height: 18,
+                borderRadius: '50%',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <FaTimes size={9} />
+            </button>
+          </span>
+        </div>
+      )}
+
+      {!query && !activeMood && (
         <div className="recent-row">
           {recent.length > 0 ? (
             <>
@@ -315,38 +551,117 @@ const Search = ({ onSwitchToFree }) => {
         </div>
       ) : free ? (
         <>
-          {itunesTracks.length > 0 && (
+          {itunesTracks.length > 0 && (() => {
+            const visibleSongs = expanded.songs ? itunesTracks : itunesTracks.slice(0, 8);
+            return (
+              <section className="lib-section">
+                <div className="search-section-head">
+                  <div className="search-section-title-group">
+                    <h2 className="section-label" style={{ marginBottom: 0 }}>
+                      {query ? 'Songs' : 'Discover'}
+                    </h2>
+                    <span className="source-pill-badge preview-pill">30s PREVIEW</span>
+                  </div>
+                  {(itunesTracks.length > 8 || query || activeMood) && (
+                    <button
+                      type="button"
+                      className={`show-all-btn ${loadingMore.songs ? 'is-loading' : ''}`}
+                      onClick={() => handleToggleShowAll('songs')}
+                      disabled={loadingMore.songs}
+                      aria-label={loadingMore.songs ? 'Loading more songs' : expanded.songs ? 'Show less' : 'Show all'}
+                    >
+                      {loadingMore.songs ? <span className="show-all-spinner" /> : expanded.songs ? 'Show less' : 'Show all'}
+                    </button>
+                  )}
+                </div>
+                <div className="result-wrapper">
+                  {visibleSongs.map((t, i) => renderCard(t, i, itunesTracks))}
+                </div>
+              </section>
+            );
+          })()}
+
+          {albums.length > 0 && (() => {
+            const visibleAlbums = expanded.albums ? albums : albums.slice(0, 6);
+            return (
+              <section className="lib-section">
+                <div className="search-section-head">
+                  <div className="search-section-title-group">
+                    <h2 className="section-label" style={{ marginBottom: 0 }}>Albums</h2>
+                    <span className="source-pill-badge album-pill">FULL TRACKLIST</span>
+                  </div>
+                  {(albums.length > 6 || query || activeMood) && (
+                    <button
+                      type="button"
+                      className={`show-all-btn ${loadingMore.albums ? 'is-loading' : ''}`}
+                      onClick={() => handleToggleShowAll('albums')}
+                      disabled={loadingMore.albums}
+                      aria-label={loadingMore.albums ? 'Loading more albums' : expanded.albums ? 'Show less' : 'Show all'}
+                    >
+                      {loadingMore.albums ? <span className="show-all-spinner" /> : expanded.albums ? 'Show less' : 'Show all'}
+                    </button>
+                  )}
+                </div>
+                <div className="result-wrapper">
+                  {visibleAlbums.map(renderAlbumCard)}
+                </div>
+              </section>
+            );
+          })()}
+
+          {audiusTracks.length > 0 && (() => {
+            const visibleAudius = expanded.audius ? audiusTracks : audiusTracks.slice(0, 6);
+            return (
+              <section className="lib-section">
+                <div className="search-section-head">
+                  <div className="search-section-title-group">
+                    <h2 className="section-label" style={{ marginBottom: 0 }}>
+                      {query ? 'Audius' : 'Trending Full Tracks'}
+                    </h2>
+                    <span className="source-pill-badge audius-pill">FULL SONGS · FREE</span>
+                  </div>
+                  {(audiusTracks.length > 6 || query || activeMood) && (
+                    <button
+                      type="button"
+                      className={`show-all-btn ${loadingMore.audius ? 'is-loading' : ''}`}
+                      onClick={() => handleToggleShowAll('audius')}
+                      disabled={loadingMore.audius}
+                      aria-label={loadingMore.audius ? 'Loading more tracks' : expanded.audius ? 'Show less' : 'Show all'}
+                    >
+                      {loadingMore.audius ? <span className="show-all-spinner" /> : expanded.audius ? 'Show less' : 'Show all'}
+                    </button>
+                  )}
+                </div>
+                <div className="result-wrapper">
+                  {visibleAudius.map((t, i) => renderCard(t, i, audiusTracks))}
+                </div>
+              </section>
+            );
+          })()}
+        </>
+      ) : (
+        <>
+          {spotifyTracks.length > 0 && (
             <section className="lib-section">
               <div className="search-section-head">
-                <h2 className="section-label" style={{ marginBottom: 0 }}>
-                  {query ? 'iTunes' : 'Discover'}
-                </h2>
-                <span className="source-pill-badge preview-pill">30s PREVIEW</span>
+                <h2 className="section-label" style={{ marginBottom: 0 }}>Songs</h2>
               </div>
               <div className="result-wrapper">
-                {itunesTracks.map((t, i) => renderCard(t, i, itunesTracks))}
+                {spotifyTracks.map((t, i) => renderCard(t, i, spotifyTracks))}
               </div>
             </section>
           )}
-
-          {audiusTracks.length > 0 && (
+          {albums.length > 0 && (
             <section className="lib-section">
               <div className="search-section-head">
-                <h2 className="section-label" style={{ marginBottom: 0 }}>
-                  {query ? 'Audius' : 'Trending Full Tracks'}
-                </h2>
-                <span className="source-pill-badge audius-pill">FULL SONGS · FREE</span>
+                <h2 className="section-label" style={{ marginBottom: 0 }}>Albums</h2>
               </div>
               <div className="result-wrapper">
-                {audiusTracks.map((t, i) => renderCard(t, i, audiusTracks))}
+                {albums.map(renderAlbumCard)}
               </div>
             </section>
           )}
         </>
-      ) : (
-        <div className="result-wrapper">
-          {spotifyTracks.map((t, i) => renderCard(t, i, spotifyTracks))}
-        </div>
       )}
     </div>
   );

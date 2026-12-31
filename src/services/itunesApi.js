@@ -63,31 +63,94 @@ function fetchITunesJsonp(baseUrl) {
   });
 }
 
-export async function searchITunesTracks(term, limit = 24) {
-  const clean = (term || '').trim();
-  if (!clean) return [];
-  const query = `search?term=${encodeURIComponent(clean)}&media=music&entity=song&limit=${limit}`;
-  const proxyUrl = `/api/itunes/${query}`;
-  const directUrl = `https://itunes.apple.com/${query}`;
+async function fetchITunesJson(path) {
+  const proxyUrl = `/api/itunes/${path}`;
+  const directUrl = `https://itunes.apple.com/${path}`;
 
-  // Always prefer same-origin proxy (Vite dev proxy locally, netlify.toml redirect in production)
-  let data;
   try {
     const res = await fetch(proxyUrl);
     if (!res.ok) throw new Error(`Music search failed (${res.status})`);
-    data = await res.json();
+    return await res.json();
   } catch (proxyErr) {
     if (import.meta.env.DEV) throw proxyErr;
-    // Production fallback if hosted without /api/itunes redirect
     try {
       const res = await fetch(directUrl);
       if (!res.ok) throw new Error(`Music search failed (${res.status})`);
-      data = await res.json();
+      return await res.json();
     } catch {
-      data = await fetchITunesJsonp(directUrl);
+      return await fetchITunesJsonp(directUrl);
     }
   }
+}
+
+export async function searchITunesTracks(term, limit = 24) {
+  const clean = (term || '').trim();
+  if (!clean) return [];
+  const data = await fetchITunesJson(
+    `search?term=${encodeURIComponent(clean)}&media=music&entity=song&limit=${limit}`
+  );
   return (data?.results || []).map(normalizeITunesTrack).filter(Boolean);
+}
+
+export async function searchITunesByGenre(genreTerm, limit = 18) {
+  const clean = (genreTerm || '').trim();
+  if (!clean) return [];
+  const data = await fetchITunesJson(
+    `search?term=${encodeURIComponent(clean)}&media=music&entity=song&attribute=genreTerm&limit=${limit}`
+  );
+  return (data?.results || []).map(normalizeITunesTrack).filter(Boolean);
+}
+
+export async function searchITunesAlbumsByGenre(genreTerm, limit = 10) {
+  const clean = (genreTerm || '').trim();
+  if (!clean) return [];
+  const data = await fetchITunesJson(
+    `search?term=${encodeURIComponent(clean)}&media=music&entity=album&attribute=genreTerm&limit=${limit}`
+  );
+  return (data?.results || []).map(normalizeITunesAlbum).filter(Boolean);
+}
+
+export function normalizeITunesAlbum(item) {
+  if (!item || !item.collectionId || !item.collectionName) return null;
+  const cover = upgradeArtwork(item.artworkUrl100 || item.artworkUrl60 || '');
+  return {
+    id: String(item.collectionId),
+    collectionId: item.collectionId,
+    name: item.collectionName,
+    artist: item.artistName || 'Various Artists',
+    image: cover,
+    release_date: item.releaseDate ? item.releaseDate.slice(0, 10) : '',
+    trackCount: Number(item.trackCount) || 0,
+    genre: item.primaryGenreName || '',
+    external_url: item.collectionViewUrl || 'https://music.apple.com/',
+    source: 'itunes',
+  };
+}
+
+export async function searchITunesAlbums(term, limit = 10) {
+  const clean = (term || '').trim();
+  if (!clean) return [];
+  const data = await fetchITunesJson(
+    `search?term=${encodeURIComponent(clean)}&media=music&entity=album&limit=${limit}`
+  );
+  return (data?.results || []).map(normalizeITunesAlbum).filter(Boolean);
+}
+
+export async function fetchITunesAlbumTracks(collectionId) {
+  if (!collectionId) return { album: null, tracks: [] };
+  const data = await fetchITunesJson(
+    `lookup?id=${encodeURIComponent(collectionId)}&entity=song`
+  );
+  const results = data?.results || [];
+  const albumRaw = results.find((r) => r.wrapperType === 'collection') || null;
+  const tracks = results
+    .filter((r) => r.wrapperType === 'track')
+    .map(normalizeITunesTrack)
+    .filter(Boolean);
+  return {
+    album: albumRaw ? normalizeITunesAlbum(albumRaw) : null,
+    tracks,
+  };
 }
 
 export const STARTER_PLAYLIST_DEFS = [

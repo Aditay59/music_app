@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FaMusic, FaUndo, FaCheckCircle } from 'react-icons/fa';
-import { detectChorusOffset, fetchLyrics } from '../services/lyricsApi';
+import { detectChorusCandidates, fetchLyrics } from '../services/lyricsApi';
 import { usePlayer } from '../context/PlayerContext';
 import { formatTime } from '../Spotify/Spotify';
 import '../styles/lyrics.css';
@@ -34,18 +34,22 @@ function clearOffsetForTrack(trackId) {
 }
 
 const LyricsPanel = ({ embedded = false }) => {
-  const { currentTrack, progress, isPlaying } = usePlayer();
+  const { currentTrack, progress, isPlaying, seekTo } = usePlayer();
   const [lyrics, setLyrics] = useState({ synced: [], plain: '', instrumental: false });
   const [loading, setLoading] = useState(false);
   const [offsetSec, setOffsetSec] = useState(0);
+  const [chorusCandidates, setChorusCandidates] = useState([]);
   const [syncSource, setSyncSource] = useState('auto'); // 'auto' | 'saved'
   const activeLineRef = useRef(null);
   const scrollBoxRef = useRef(null);
+
+  const isPreviewTrack = currentTrack?.source === 'itunes';
 
   useEffect(() => {
     if (!currentTrack?.id) return;
     let cancelled = false;
     setLoading(true);
+    setChorusCandidates([]);
 
     fetchLyrics(currentTrack)
       .then((res) => {
@@ -59,15 +63,18 @@ const LyricsPanel = ({ embedded = false }) => {
           return;
         }
 
-        // For 30s iTunes preview: prefer saved exact offset, else auto-detect chorus!
+        const fullSec = Math.round((currentTrack.full_duration_ms || 180000) / 1000);
+        const candidates = detectChorusCandidates(res.synced, fullSec);
+        setChorusCandidates(candidates);
+
+        // For 30s iTunes preview: prefer saved exact offset, else strongest multi-line chorus block!
         const saved = readOffsets()[currentTrack.id];
         if (typeof saved === 'number' && Number.isFinite(saved)) {
           setOffsetSec(saved);
           setSyncSource('saved');
         } else {
-          const fullSec = Math.round((currentTrack.full_duration_ms || 180000) / 1000);
-          const autoOffset = detectChorusOffset(res.synced, fullSec);
-          setOffsetSec(autoOffset);
+          const best = candidates.find((c) => c.isBest) || candidates[0];
+          setOffsetSec(best?.time || 0);
           setSyncSource('auto');
         }
       })
@@ -120,11 +127,19 @@ const LyricsPanel = ({ embedded = false }) => {
 
   const resetToAuto = () => {
     clearOffsetForTrack(currentTrack?.id);
-    const fullSec = Math.round((currentTrack?.full_duration_ms || 180000) / 1000);
-    setOffsetSec(
-      currentTrack?.source === 'itunes' ? detectChorusOffset(lyrics.synced, fullSec) : 0
-    );
+    const best = chorusCandidates.find((c) => c.isBest) || chorusCandidates[0];
+    setOffsetSec(isPreviewTrack ? best?.time || 0 : 0);
     setSyncSource('auto');
+  };
+
+  const handleLineClick = (lineTime) => {
+    if (isPreviewTrack) {
+      // On 30s previews, tapping the line you hear aligns & saves exact sync for this track!
+      applyManualOffset(lineTime - progress);
+    } else {
+      // On full-length songs (Audius / Local / Spotify), tapping jumps playback straight to that lyric!
+      seekTo(lineTime);
+    }
   };
 
   return (
@@ -181,21 +196,46 @@ const LyricsPanel = ({ embedded = false }) => {
         )}
       </div>
 
-      {lyrics.synced.length > 0 && currentTrack?.source === 'itunes' && (
-        <div className="lyrics-offset-row">
-          <span className="lyrics-offset-label">Pos</span>
-          <input
-            type="range"
-            className="mini-range"
-            min={0}
-            max={maxOffset}
-            step={0.5}
-            value={offsetSec}
-            onChange={(e) => applyManualOffset(Number(e.target.value))}
-            style={{ '--pct': `${(offsetSec / maxOffset) * 100}%` }}
-          />
-          <span className="lyrics-offset-val">{formatTime(offsetSec)}</span>
-        </div>
+      {lyrics.synced.length > 0 && isPreviewTrack && (
+        <>
+          {chorusCandidates.length > 1 && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+              {chorusCandidates.map((cand) => {
+                const isNear = Math.abs(offsetSec - cand.time) < 2;
+                return (
+                  <button
+                    key={cand.label}
+                    type="button"
+                    className={`lyrics-nudge-btn ${isNear ? 'active' : ''}`}
+                    style={
+                      isNear
+                        ? { background: 'rgba(29,185,84,0.22)', borderColor: 'rgba(29,185,84,0.55)', color: '#6ee7b7' }
+                        : undefined
+                    }
+                    onClick={() => applyManualOffset(cand.time)}
+                    title={`Snap preview start to ${formatTime(cand.time)}`}
+                  >
+                    {cand.label} ({formatTime(cand.time)})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <div className="lyrics-offset-row">
+            <span className="lyrics-offset-label">Pos</span>
+            <input
+              type="range"
+              className="mini-range"
+              min={0}
+              max={maxOffset}
+              step={0.5}
+              value={offsetSec}
+              onChange={(e) => applyManualOffset(Number(e.target.value))}
+              style={{ '--pct': `${(offsetSec / maxOffset) * 100}%` }}
+            />
+            <span className="lyrics-offset-val">{formatTime(offsetSec)}</span>
+          </div>
+        </>
       )}
 
       <div className="lyrics-scroll" ref={scrollBoxRef}>
@@ -219,7 +259,7 @@ const LyricsPanel = ({ embedded = false }) => {
                 type="button"
                 ref={isActive ? activeLineRef : null}
                 className={`lyric-line ${isActive ? 'active' : isPast ? 'past' : ''}`}
-                onClick={() => applyManualOffset(line.time - progress)}
+                onClick={() => handleLineClick(line.time)}
               >
                 <span className="lyric-text">{line.text}</span>
                 <span className="lyric-time">{formatTime(line.time)}</span>

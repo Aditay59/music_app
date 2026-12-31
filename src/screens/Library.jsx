@@ -1,13 +1,65 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaPlay, FaMusic, FaPlus } from 'react-icons/fa';
+import { FaPlay, FaMusic, FaPlus, FaChevronRight } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, extractSpotifyError, isDemoMode } from '../Spotify/Spotify';
+import { fetchITunesAlbumTracks, searchITunesAlbums, searchITunesTracks } from '../services/itunesApi';
+import { fetchTrendingAudius } from '../services/audiusApi';
 import { getOrCreateUserName } from '../utils/funkyName';
 import { useLocalLibrary } from '../context/LocalLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import LocalFilesDrop from '../components/LocalFilesDrop';
 import '../styles/globalStyles.css';
 import '../styles/library.css';
+
+const DISCOVER_CACHE_KEY = 'vs_home_discover_v1';
+const DISCOVER_TTL_MS = 1000 * 60 * 15;
+
+const MOOD_TILES = [
+  {
+    label: 'Late Night',
+    itunesGenre: 'R&B/Soul',
+    audiusGenre: 'R&B/Soul',
+    bg: 'linear-gradient(135deg, #312e81, #0f172a)',
+  },
+  {
+    label: 'Bollywood',
+    itunesGenre: 'Bollywood',
+    audiusQuery: 'Bollywood',
+    bg: 'linear-gradient(135deg, #be123c, #4c0519)',
+  },
+  {
+    label: 'Pop Hits',
+    itunesGenre: 'Pop',
+    audiusGenre: 'Pop',
+    bg: 'linear-gradient(135deg, #0284c7, #1e3a8a)',
+  },
+  {
+    label: 'Lo-Fi Chill',
+    itunesGenre: 'Downtempo',
+    audiusGenre: 'Lo-Fi',
+    bg: 'linear-gradient(135deg, #0f766e, #134e4a)',
+  },
+  {
+    label: 'Workout',
+    itunesGenre: 'Dance',
+    audiusGenre: 'Electronic',
+    bg: 'linear-gradient(135deg, #ea580c, #7c2d12)',
+  },
+  {
+    label: 'Hip-Hop',
+    itunesGenre: 'Hip-Hop/Rap',
+    audiusGenre: 'Hip-Hop/Rap',
+    bg: 'linear-gradient(135deg, #7e22ce, #3b0764)',
+  },
+];
+
+function readDiscoverCache() {
+  try {
+    const raw = JSON.parse(sessionStorage.getItem(DISCOVER_CACHE_KEY) || 'null');
+    if (raw && Date.now() - raw.ts < DISCOVER_TTL_MS) return raw;
+  } catch {}
+  return null;
+}
 
 function getGreeting() {
   const h = new Date().getHours();
@@ -33,8 +85,62 @@ const Library = ({ onSwitchToFree }) => {
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [trendingSongs, setTrendingSongs] = useState([]);
+  const [topAlbums, setTopAlbums] = useState([]);
+  const [trendingFull, setTrendingFull] = useState([]);
 
   const free = isDemoMode();
+
+  // Populate rich home discovery shelves (Trending Songs, Top Albums, Audius Full Tracks)
+  useEffect(() => {
+    if (!free) return;
+    const cached = readDiscoverCache();
+    if (cached) {
+      setTrendingSongs(cached.songs || []);
+      setTopAlbums(cached.albums || []);
+      setTrendingFull(cached.audius || []);
+      return;
+    }
+
+    let cancelled = false;
+    Promise.allSettled([
+      searchITunesTracks('trending hits 2025', 10),
+      searchITunesAlbums('Arijit Singh The Weeknd', 10),
+      fetchTrendingAudius(10),
+    ]).then(([sRes, aRes, auRes]) => {
+      if (cancelled) return;
+      const songs = sRes.status === 'fulfilled' ? sRes.value : [];
+      const albums = aRes.status === 'fulfilled' ? aRes.value : [];
+      const audius = auRes.status === 'fulfilled' ? auRes.value : [];
+      setTrendingSongs(songs);
+      setTopAlbums(albums);
+      setTrendingFull(audius);
+      try {
+        sessionStorage.setItem(
+          DISCOVER_CACHE_KEY,
+          JSON.stringify({ ts: Date.now(), songs, albums, audius })
+        );
+      } catch {}
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [free]);
+
+  const handlePlayAlbum = async (e, album) => {
+    e.stopPropagation();
+    try {
+      const res = await fetchITunesAlbumTracks(album.id);
+      if (res.tracks?.length) {
+        playTracks(res.tracks, 0, album.name);
+      } else {
+        navigate(`/album/${album.id}`);
+      }
+    } catch {
+      navigate(`/album/${album.id}`);
+    }
+  };
 
   useEffect(() => {
     if (free) {
@@ -281,6 +387,161 @@ const Library = ({ onSwitchToFree }) => {
                   <FaPlay size={11} style={{ marginLeft: 2 }} />
                 </span>
               </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {free && trendingSongs.length > 0 && (
+        <section className="lib-section">
+          <div className="shelf-head">
+            <h2 className="section-label" style={{ marginBottom: 0 }}>Trending Right Now</h2>
+            <button
+              type="button"
+              className="shelf-more-btn"
+              onClick={() => navigate('/search', { state: { q: 'trending hits 2025' } })}
+            >
+              See all <FaChevronRight size={10} />
+            </button>
+          </div>
+          <div className="horizontal-shelf">
+            {trendingSongs.map((t, i) => (
+              <div
+                key={t.id}
+                className="shelf-card"
+                onClick={() => playQuickTrack(trendingSongs, i, 'Trending Right Now')}
+              >
+                <div className="playlist-img-wrap">
+                  <img
+                    src={t.album?.images?.[0]?.url || FALLBACK_COVER}
+                    alt={t.name}
+                    className="playlist-img"
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_COVER;
+                    }}
+                  />
+                  <div className="playlist-play-fab">
+                    <FaPlay size={14} style={{ marginLeft: 2 }} />
+                  </div>
+                </div>
+                <p className="playlist-title">{t.name}</p>
+                <p className="playlist-subtitle">
+                  {(t.artists || []).map((a) => a.name).join(', ')}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {free && topAlbums.length > 0 && (
+        <section className="lib-section">
+          <div className="shelf-head">
+            <h2 className="section-label" style={{ marginBottom: 0 }}>Top Albums</h2>
+            <button
+              type="button"
+              className="shelf-more-btn"
+              onClick={() => navigate('/search', { state: { q: 'Arijit Singh' } })}
+            >
+              Explore <FaChevronRight size={10} />
+            </button>
+          </div>
+          <div className="horizontal-shelf">
+            {topAlbums.map((album) => (
+              <div
+                key={album.id}
+                className="shelf-card"
+                onClick={() => navigate(`/album/${album.id}`)}
+              >
+                <div className="playlist-img-wrap">
+                  <img
+                    src={album.image || FALLBACK_COVER}
+                    alt={album.name}
+                    className="playlist-img"
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_COVER;
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="playlist-play-fab"
+                    onClick={(e) => handlePlayAlbum(e, album)}
+                    title={`Play ${album.name}`}
+                    aria-label={`Play ${album.name}`}
+                  >
+                    <FaPlay size={14} style={{ marginLeft: 2 }} />
+                  </button>
+                </div>
+                <p className="playlist-title">{album.name}</p>
+                <p className="playlist-subtitle">
+                  {album.artist}
+                  {album.release_date ? ` · ${album.release_date.slice(0, 4)}` : ''}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {free && trendingFull.length > 0 && (
+        <section className="lib-section">
+          <div className="shelf-head">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <h2 className="section-label" style={{ marginBottom: 0 }}>Full Tracks</h2>
+              <span className="source-pill-badge audius-pill">AUDIUS · FREE</span>
+            </div>
+            <button
+              type="button"
+              className="shelf-more-btn"
+              onClick={() => navigate('/search')}
+            >
+              Browse <FaChevronRight size={10} />
+            </button>
+          </div>
+          <div className="horizontal-shelf">
+            {trendingFull.map((t, i) => (
+              <div
+                key={t.id}
+                className="shelf-card"
+                onClick={() => playQuickTrack(trendingFull, i, 'Audius Full Tracks')}
+              >
+                <div className="playlist-img-wrap">
+                  <img
+                    src={t.album?.images?.[0]?.url || FALLBACK_COVER}
+                    alt={t.name}
+                    className="playlist-img"
+                    onError={(e) => {
+                      e.currentTarget.src = FALLBACK_COVER;
+                    }}
+                  />
+                  <div className="playlist-play-fab">
+                    <FaPlay size={14} style={{ marginLeft: 2 }} />
+                  </div>
+                </div>
+                <p className="playlist-title">{t.name}</p>
+                <p className="playlist-subtitle">
+                  {(t.artists || []).map((a) => a.name).join(', ')}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {free && (
+        <section className="lib-section">
+          <h2 className="section-label">Browse by Mood</h2>
+          <div className="mood-grid">
+            {MOOD_TILES.map((mood) => (
+              <button
+                key={mood.label}
+                type="button"
+                className="mood-tile"
+                style={{ background: mood.bg }}
+                onClick={() => navigate('/search', { state: { mood } })}
+              >
+                <span className="mood-tile-title">{mood.label}</span>
+              </button>
             ))}
           </div>
         </section>

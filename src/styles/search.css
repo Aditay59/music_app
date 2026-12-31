@@ -197,13 +197,81 @@
 .search-section-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.search-section-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.show-all-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  height: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cbd5e1;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 0 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition:
+    min-width 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    width 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    padding 0.22s cubic-bezier(0.32, 0.72, 0, 1),
+    background 0.15s,
+    color 0.15s,
+    border-color 0.15s;
+}
+
+.show-all-btn.is-loading {
+  min-width: 28px;
+  width: 28px;
+  padding: 0;
+  border-color: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.08);
+  cursor: wait;
+}
+
+.show-all-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+  border-top-color: #f8fafc;
+  animation: showAllSpin 0.7s linear infinite;
+}
+
+@keyframes showAllSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.show-all-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
 }
 
 .audius-pill {
   background: rgba(168, 85, 247, 0.22);
   color: #d8b4fe;
+}
+
+.album-pill {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
 }
 
 .preview-pill {

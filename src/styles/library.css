@@ -1,6 +1,9 @@
 .lib-section {
   display: flex;
   flex-direction: column;
+  flex-shrink: 0;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .quick-picks-grid {
@@ -157,4 +160,126 @@
   margin-top: 4px;
   font-size: 0.8rem;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Home discovery horizontal shelves & mood tiles */
+.shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.shelf-more-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 6px;
+  border-radius: 99px;
+  transition: color 0.15s, background 0.15s;
+}
+
+.shelf-more-btn:hover {
+  color: var(--text-main);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.horizontal-shelf {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-bottom: 6px;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.horizontal-shelf::-webkit-scrollbar {
+  display: none;
+}
+
+.shelf-card {
+  flex: 0 0 156px;
+  min-width: 0;
+  padding: 11px;
+  border-radius: 15px;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: background 0.18s, transform 0.18s, border-color 0.18s;
+}
+
+.shelf-card:hover {
+  background: var(--bg-card-hover);
+  border-color: rgba(255, 255, 255, 0.16);
+  transform: translateY(-2px);
+}
+
+.shelf-card:hover .playlist-play-fab {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mood-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.mood-tile {
+  height: 76px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  cursor: pointer;
+  text-align: left;
+  overflow: hidden;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  transition: transform 0.16s, filter 0.16s;
+}
+
+.mood-tile:hover {
+  transform: translateY(-2px);
+  filter: brightness(1.1);
+}
+
+.mood-tile-title {
+  font-size: 0.96rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+@media (max-width: 720px) {
+  .shelf-card {
+    flex: 0 0 138px;
+    padding: 9px;
+  }
+
+  .mood-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .mood-tile {
+    height: 66px;
+    padding: 12px;
+  }
 }

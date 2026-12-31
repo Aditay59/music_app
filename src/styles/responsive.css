@@ -192,6 +192,11 @@
     display: none;
   }
 
+  /* On mobile, tapping artist name inside Mini-Player expands the player cleanly instead of jumping to Search */
+  .miniplayer .artist-link-btn {
+    pointer-events: none;
+  }
+
   /* Install banner sits neatly above mini-player */
   .install-banner {
     left: 10px;
