@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import {
   IoMdPause,
   IoMdPlay,
@@ -12,6 +13,7 @@ import { FALLBACK_COVER, formatTime } from '../Spotify/Spotify';
 import '../styles/miniplayer.css';
 
 const MiniPlayer = () => {
+  const navigate = useNavigate();
   const {
     currentTrack,
     openFullPlayer,
@@ -36,12 +38,16 @@ const MiniPlayer = () => {
 
   const cover = currentTrack.album?.images?.[0]?.url || FALLBACK_COVER;
   const artists = (currentTrack.artists || []).map((a) => a.name).join(', ');
+  const primaryArtist = currentTrack.artists?.[0]?.name || '';
+  const canLinkArtist =
+    Boolean(primaryArtist) && primaryArtist !== 'Local File' && primaryArtist !== 'Unknown Artist';
   const liked = isLiked(currentTrack.id);
   const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
+  const isInitialLoading = isLoading && progress <= 0.1;
+  const isSeekBuffering = isLoading && progress > 0.1;
 
   return (
     <div className={`miniplayer ${isLoading ? 'is-loading' : ''}`}>
-      {isLoading && <div className="mini-loading-sweep" />}
       <div className="mini-left" onClick={openFullPlayer}>
         <img
           src={cover}
@@ -53,7 +59,21 @@ const MiniPlayer = () => {
         />
         <div className="mini-meta">
           <p className="mini-title">{currentTrack.name}</p>
-          <p className="mini-artist">{artists || 'Unknown Artist'}</p>
+          {canLinkArtist ? (
+            <button
+              type="button"
+              className="mini-artist artist-link-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                navigate('/search', { state: { q: primaryArtist } });
+              }}
+              title={`View popular songs by ${primaryArtist}`}
+            >
+              {artists}
+            </button>
+          ) : (
+            <p className="mini-artist">{artists || 'Unknown Artist'}</p>
+          )}
         </div>
         <button
           type="button"
@@ -109,7 +129,7 @@ const MiniPlayer = () => {
           <span className="mini-time">{formatTime(progress)}</span>
           <input
             type="range"
-            className="mini-range"
+            className={`mini-range ${isInitialLoading ? 'is-loading' : ''} ${isSeekBuffering ? 'is-seeking' : ''}`}
             min={0}
             max={duration || 30}
             step={0.1}

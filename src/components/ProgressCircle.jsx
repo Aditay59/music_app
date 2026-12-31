@@ -36,10 +36,21 @@ const ProgressCircle = ({
   const ringRadius = center - 10;
   const circumference = 2 * Math.PI * ringRadius;
 
+  const isDragging = dragRatio !== null;
   const displayedPct =
     dragRatio !== null
       ? Math.max(0, Math.min(100, dragRatio * 100))
       : Math.max(0, Math.min(100, percentage));
+
+  // Snap instantly (no slow backward sweep!) on drag, track change, jump-back, or loading transition
+  const prevPctRef = useRef(displayedPct);
+  const prevLoadingRef = useRef(isLoading);
+  const jumpedBack = displayedPct < prevPctRef.current - 3;
+  const exitedLoading = prevLoadingRef.current && !isLoading;
+  prevPctRef.current = displayedPct;
+  prevLoadingRef.current = isLoading;
+
+  const disableArcTransition = isDragging || isLoading || exitedLoading || jumpedBack || displayedPct === 0;
 
   const strokeDashoffset = circumference * (1 - displayedPct / 100);
   const discRadius = center - 24;
@@ -169,8 +180,6 @@ const ProgressCircle = ({
     }
   };
 
-  const isDragging = dragRatio !== null;
-
   return (
     <div
       ref={wrapRef}
@@ -238,8 +247,9 @@ const ProgressCircle = ({
           strokeWidth="6"
           strokeLinecap="round"
           strokeDasharray={circumference}
-          strokeDashoffset={isLoading && !isDragging ? circumference * 0.72 : strokeDashoffset}
-          className={`progress-arc ${isLoading && !isDragging ? 'loading-arc' : ''} ${isDragging ? 'no-transition' : ''}`}
+          strokeDashoffset={strokeDashoffset}
+          opacity={displayedPct <= 0.1 && !isDragging ? 0 : 1}
+          className={`progress-arc ${disableArcTransition ? 'no-transition' : ''}`}
           transform={`rotate(-90 ${center} ${center})`}
         />
 

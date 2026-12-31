@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import apiClient, { FALLBACK_COVER, isDemoMode, normalizeTrack } from '../Spotify/Spotify';
 import { searchITunesTracks } from '../services/itunesApi';
+import { resolveSeekableAudiusStream } from '../services/audiusApi';
 import { useLocalLibrary } from './LocalLibraryContext';
 
 const PlayerContext = createContext(null);
@@ -253,16 +254,19 @@ export const PlayerProvider = ({ children }) => {
         while (next === prev) {
           next = Math.floor(Math.random() * q.length);
         }
+        setProgress(0);
         setCurrentIndex(next);
         return;
       }
 
       if (prev < q.length - 1) {
+        setProgress(0);
         setCurrentIndex(prev + 1);
         return;
       }
 
       if (mode === 'all') {
+        setProgress(0);
         setCurrentIndex(0);
         return;
       }
@@ -282,6 +286,7 @@ export const PlayerProvider = ({ children }) => {
       setProgress(0);
       return;
     }
+    setProgress(0);
     setCurrentIndex((prev) => {
       if (!queue.length) return 0;
       return prev - 1 < 0 ? queue.length - 1 : prev - 1;
@@ -292,6 +297,7 @@ export const PlayerProvider = ({ children }) => {
   useEffect(() => {
     const audio = audioRef.current;
     const onTimeUpdate = () => {
+      if (!audio.src || audio.readyState < 1) return;
       // Ignore stale timeupdate frames while a seek request (e.g. 20:00 on a 46-min Audius stream) is resolving!
       const pending = pendingSeekRef.current;
       if (pending && Date.now() < pending.until) {
@@ -308,8 +314,18 @@ export const PlayerProvider = ({ children }) => {
     };
     const onSeeking = () => setIsLoading(true);
     const onSeeked = () => {
+      const pending = pendingSeekRef.current;
+      const cur = audio.currentTime || 0;
+      if (pending && Date.now() < pending.until && Math.abs(cur - pending.target) > 3 && !pending.retried) {
+        // Retry once if browser snapped back while Range headers settled
+        pending.retried = true;
+        try {
+          audio.currentTime = pending.target;
+          return;
+        } catch {}
+      }
       pendingSeekRef.current = null;
-      setProgress(audio.currentTime || 0);
+      setProgress(cur);
       setIsLoading(false);
     };
     const onEnded = () => handleNext(true);
@@ -398,25 +414,49 @@ export const PlayerProvider = ({ children }) => {
     if (currentTrack.full_duration_ms > 0) {
       setDuration(currentTrack.full_duration_ms / 1000);
     }
-    audio.src = currentTrack.preview_url;
 
-    // On initial reload hydration, show the last played song paused without auto-blaring audio
-    if (skipAutoplayOnHydrateRef.current) {
-      skipAutoplayOnHydrateRef.current = false;
-      setIsLoading(false);
-      setIsPlaying(false);
+    const startAudio = (srcUrl) => {
+      if (loadedTrackIdRef.current !== currentTrack.id) return;
+      audio.src = srcUrl;
+
+      // On initial reload hydration, show the last played song paused without auto-blaring audio
+      if (skipAutoplayOnHydrateRef.current) {
+        skipAutoplayOnHydrateRef.current = false;
+        setIsLoading(false);
+        setIsPlaying(false);
+        audio.load();
+        if (pendingSeekRef.current) {
+          try {
+            audio.currentTime = pendingSeekRef.current.target;
+          } catch {}
+        }
+        return;
+      }
+
+      setIsLoading(true);
+      audio.load();
+      audio.play().catch((err) => {
+        setIsPlaying(false);
+        setIsLoading(false);
+        if (err?.name !== 'NotAllowedError' && err?.name !== 'AbortError') {
+          setAudioError('Could not play audio preview.');
+        }
+      });
+    };
+
+    // Pick a verified HTTP 206 (Accept-Ranges: bytes) mirror for Audius tracks — EVEN on reload hydration!
+    // (Otherwise a refreshed Audius track fell back to the raw /stream URL that returns 200 octet-stream!)
+    if (currentTrack.source === 'audius') {
+      const wasHydrate = skipAutoplayOnHydrateRef.current;
+      if (!wasHydrate) setIsLoading(true);
+      const audiusId = String(currentTrack.id || '').replace(/^au_/, '');
+      resolveSeekableAudiusStream(audiusId, currentTrack.preview_url).then((directUrl) => {
+        startAudio(directUrl);
+      });
       return;
     }
 
-    setIsLoading(true);
-    audio.load();
-    audio.play().catch((err) => {
-      setIsPlaying(false);
-      setIsLoading(false);
-      if (err?.name !== 'NotAllowedError') {
-        setAudioError('Could not play audio preview.');
-      }
-    });
+    startAudio(currentTrack.preview_url);
   }, [currentTrack, recordRecent]);
 
   // Sync Spotify likes if on real Spotify track
@@ -507,6 +547,7 @@ export const PlayerProvider = ({ children }) => {
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName?.toLowerCase();
       if (tag === 'input' || tag === 'textarea') return;
       if (!currentTrack) return;
@@ -516,6 +557,10 @@ export const PlayerProvider = ({ children }) => {
         togglePlay();
       } else if (e.key.toLowerCase() === 'm') {
         setIsMuted((m) => !m);
+      } else if (e.key.toLowerCase() === 'i') {
+        setIsPlayerExpanded((open) => !open);
+      } else if (e.key === 'Escape' && isPlayerExpanded) {
+        setIsPlayerExpanded(false);
       } else if (e.key === 'ArrowRight' && !useEmbed) {
         seekTo(Math.min(duration, (audioRef.current?.currentTime || 0) + 5));
       } else if (e.key === 'ArrowLeft' && !useEmbed) {
@@ -546,6 +591,7 @@ export const PlayerProvider = ({ children }) => {
       return;
     }
     const audio = audioRef.current;
+    skipAutoplayOnHydrateRef.current = false;
     if (audio.paused) {
       audio.play().catch(() => {});
     } else {

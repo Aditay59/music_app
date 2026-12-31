@@ -251,6 +251,20 @@ export function extractSpotifyError(err) {
   return { status, detail };
 }
 
+export function getAlbumRouteId(track) {
+  if (!track) return null;
+  const raw = String(track.album?.id || '');
+  if (!raw) return null;
+  if (track.source === 'itunes') {
+    const clean = raw.replace(/^icol_/, '');
+    return /^\d+$/.test(clean) ? clean : null;
+  }
+  if (track.source === 'spotify') {
+    return raw;
+  }
+  return null;
+}
+
 export function formatTime(seconds) {
   const s = Math.max(0, Math.floor(Number(seconds) || 0));
   const mins = Math.floor(s / 60);

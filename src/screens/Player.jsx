@@ -8,6 +8,7 @@ import {
   FaTimes,
   FaListUl,
   FaCompass,
+  FaCompactDisc,
 } from 'react-icons/fa';
 import {
   IoMdPause,
@@ -19,7 +20,7 @@ import {
   IoMdVolumeOff,
 } from 'react-icons/io';
 import { MdLyrics, MdRepeatOne } from 'react-icons/md';
-import apiClient, { FALLBACK_COVER, formatTime, isDemoMode } from '../Spotify/Spotify';
+import apiClient, { FALLBACK_COVER, formatTime, getAlbumRouteId, isDemoMode } from '../Spotify/Spotify';
 import { usePlayer } from '../context/PlayerContext';
 import AudioPlayer from '../components/AudioPlayer';
 import ProgressCircle from '../components/ProgressCircle';
@@ -162,6 +163,7 @@ const Player = () => {
     const artists = (currentTrack.artists || []).map((a) => a.name).join(', ');
     const pct = duration ? Math.min(100, (progress / duration) * 100) : 0;
     const liked = isLiked(currentTrack.id);
+    const albumRouteId = getAlbumRouteId(currentTrack);
     const repeatBadge =
       repeatMode === 'count' && repeatRemaining > 0
         ? `${repeatRemaining}`
@@ -215,9 +217,44 @@ const Player = () => {
         <div className="mnp-meta-row">
           <div className="mnp-meta-text">
             <p className="mnp-title">{currentTrack.name}</p>
-            <p className="mnp-artist">{artists || 'Unknown Artist'}</p>
+            {(() => {
+              const primaryArtist = currentTrack.artists?.[0]?.name || '';
+              const clickable =
+                Boolean(primaryArtist) &&
+                primaryArtist !== 'Local File' &&
+                primaryArtist !== 'Unknown Artist';
+              return clickable ? (
+                <button
+                  type="button"
+                  className="mnp-artist artist-link-btn"
+                  onClick={() => {
+                    closeFullPlayer();
+                    navigate('/search', { state: { q: primaryArtist } });
+                  }}
+                  title={`View popular songs by ${primaryArtist}`}
+                >
+                  {artists}
+                </button>
+              ) : (
+                <p className="mnp-artist">{artists || 'Unknown Artist'}</p>
+              );
+            })()}
           </div>
           <div className="mnp-meta-actions">
+            {albumRouteId && (
+              <button
+                type="button"
+                className="mnp-icon-btn"
+                onClick={() => {
+                  closeFullPlayer();
+                  navigate(`/album/${albumRouteId}`);
+                }}
+                aria-label="Go to album"
+                title={currentTrack.album?.name ? `Go to ${currentTrack.album.name}` : 'Go to album'}
+              >
+                <FaCompactDisc size={16} />
+              </button>
+            )}
             <button
               type="button"
               className={`mnp-icon-btn ${liked ? 'liked' : ''}`}

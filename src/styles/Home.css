@@ -54,7 +54,7 @@
   }
 }
 
-/* Full-screen Now Playing Overlay (replaces separate /player route!) */
+/* Full-screen Now Playing Overlay (pure GPU layer, Mini-Player stays untouched underneath!) */
 .full-player-overlay {
   position: fixed;
   inset: 0;
@@ -64,7 +64,35 @@
   align-items: stretch;
   justify-content: center;
   overflow: hidden;
-  animation: overlaySlideUp 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  contain: layout paint;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: clip-path, opacity;
+  clip-path: inset(
+    var(--clip-top, 88vh)
+    var(--clip-right, 12px)
+    var(--clip-bottom, 12px)
+    var(--clip-left, 12px)
+    round var(--clip-radius, 18px)
+  );
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    clip-path 0.48s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.18s ease;
+}
+
+.full-player-overlay.is-open {
+  clip-path: inset(0px 0px 0px 0px round 0px);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.full-player-overlay.is-closed {
+  pointer-events: none;
+  transition:
+    clip-path 0.4s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.2s ease 0.2s;
 }
 
 .full-player-overlay-inner {
@@ -75,6 +103,26 @@
   height: 100%;
   padding: 16px;
   overflow-y: auto;
+  will-change: transform, opacity;
+  transform: scale(0.985) translate3d(0, 0, 0);
+  transform-origin: center bottom;
+  opacity: 0;
+  transition:
+    transform 0.46s cubic-bezier(0.32, 0.72, 0, 1),
+    opacity 0.26s ease 0.08s;
+}
+
+.full-player-overlay.is-open .full-player-overlay-inner {
+  transform: scale(1) translate3d(0, 0, 0);
+  opacity: 1;
+}
+
+.full-player-overlay.is-closed .full-player-overlay-inner {
+  transform: scale(0.985) translate3d(0, 0, 0);
+  opacity: 0;
+  transition:
+    transform 0.3s cubic-bezier(0.4, 0, 1, 1),
+    opacity 0.16s ease;
 }
 
 .full-player-overlay-inner > .screen-container {
@@ -87,29 +135,48 @@
   height: auto;
 }
 
-@keyframes overlaySlideUp {
-  from {
-    opacity: 0.7;
-    transform: translateY(28px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
 @media (max-width: 720px) {
+  /* Native 60/120fps GPU sheet rising straight from the Mini-Player's exact Y position (above bottom nav!) */
   .full-player-overlay {
     position: fixed;
     inset: 0;
     height: 100%;
     width: 100%;
+    clip-path: none !important;
+    border-radius: 22px;
+    opacity: 0;
+    transform: translate3d(0, var(--clip-top, 78vh), 0) scale(0.96);
+    transform-origin: center top;
+    will-change: transform, opacity;
+    transition:
+      transform 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+      border-radius 0.44s cubic-bezier(0.32, 0.72, 0, 1),
+      opacity 0.2s ease;
+  }
+  .full-player-overlay.is-open {
+    transform: translate3d(0, 0, 0) scale(1);
+    border-radius: 0;
+    opacity: 1;
+  }
+  .full-player-overlay.is-closed {
+    transform: translate3d(0, var(--clip-top, 78vh), 0) scale(0.96);
+    border-radius: 22px;
+    opacity: 0;
+    transition:
+      transform 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+      border-radius 0.36s cubic-bezier(0.32, 0.72, 0, 1),
+      opacity 0.2s ease 0.14s;
   }
   .full-player-overlay-inner {
     padding: 0;
+    transform: none !important;
+    opacity: 1 !important;
+    transition: none !important;
   }
   .full-player-overlay-inner > .screen-container.mobile-now-playing {
-    background: rgba(8, 10, 16, 0.42);
+    background: #090b10;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     border: none;
     border-radius: 0;
     height: 100%;

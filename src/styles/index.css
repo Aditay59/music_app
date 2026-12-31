@@ -42,13 +42,31 @@ button {
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+  margin-block: 10px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.16);
   border-radius: 99px;
+  border: 2px solid transparent;
+  background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.28);
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+/* Keep scrollbars cleanly tucked inside rounded glass panels & sheets */
+.screen-container::-webkit-scrollbar-track,
+.full-player-overlay-inner::-webkit-scrollbar-track,
+.mnp-sheet::-webkit-scrollbar-track {
+  margin-block: 22px;
+}
+
+.lyrics-scroll::-webkit-scrollbar-track,
+.queue-list::-webkit-scrollbar-track,
+.add-pl-list::-webkit-scrollbar-track {
+  margin-block: 6px;
 }
 
 /* Global overflow protection across all screen sizes */
