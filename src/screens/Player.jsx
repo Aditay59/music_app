@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   FaChevronDown,
@@ -64,6 +64,9 @@ const Player = () => {
   const navigate = useNavigate();
   const isMobile = useIsMobile(720);
   const {
+    queue,
+    currentIndex,
+    setCurrentIndex,
     currentTrack,
     closeFullPlayer,
     queueTitle,
@@ -94,18 +97,78 @@ const Player = () => {
   const [showVolume, setShowVolume] = useState(false);
   const [canSetVolume] = useState(() => supportsSoftwareVolume());
   const volumeWrapRef = useRef(null);
+  const artStageRef = useRef(null);
   const [artDragX, setArtDragX] = useState(0);
-  const [artSwiping, setArtSwiping] = useState(false);
-  const artTouchRef = useRef({ x: 0, y: 0, moved: false, locked: false });
+  const [artPhase, setArtPhase] = useState('idle'); // 'idle' | 'dragging' | 'settling' | 'snap-reset'
+  const artTouchRef = useRef({ x: 0, y: 0, moved: false, locked: false, isHorizontal: false, span: 300 });
+  const artCommitTimerRef = useRef(null);
+  const swipeCommittedRef = useRef(false);
+  const lastTrackMetaRef = useRef({ id: currentTrack?.id || null, idx: currentIndex, cover: currentTrack?.album?.images?.[0]?.url || FALLBACK_COVER });
+  const [autoTransition, setAutoTransition] = useState(null); // { cover, dir: -1 | 1, key }
+  const autoAnimTimerRef = useRef(null);
+
+  const hasAdjacent = queue.length > 1;
+  const prevIndex = hasAdjacent ? (currentIndex - 1 + queue.length) % queue.length : -1;
+  const nextIndex = hasAdjacent ? (currentIndex + 1) % queue.length : -1;
+  const prevTrack = prevIndex >= 0 ? queue[prevIndex] : null;
+  const nextTrack = nextIndex >= 0 ? queue[nextIndex] : null;
+
+  useEffect(() => {
+    return () => {
+      if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
+      if (autoAnimTimerRef.current) clearTimeout(autoAnimTimerRef.current);
+    };
+  }, []);
+
+  // Trigger the same slick card-stack swipe animation on auto-next / button skip / queue jump
+  // useLayoutEffect runs synchronously before browser paint so the new cover NEVER flashes at center!
+  useLayoutEffect(() => {
+    const newId = currentTrack?.id || null;
+    const prev = lastTrackMetaRef.current;
+    const newCover = currentTrack?.album?.images?.[0]?.url || FALLBACK_COVER;
+
+    if (!newId || !prev.id || newId === prev.id) {
+      lastTrackMetaRef.current = { id: newId, idx: currentIndex, cover: newCover };
+      return;
+    }
+
+    if (swipeCommittedRef.current) {
+      swipeCommittedRef.current = false;
+      lastTrackMetaRef.current = { id: newId, idx: currentIndex, cover: newCover };
+      return;
+    }
+
+    let dir = -1; // default: forward / next
+    if (queue.length > 1) {
+      if (currentIndex === (prev.idx + 1) % queue.length) dir = -1;
+      else if (currentIndex === (prev.idx - 1 + queue.length) % queue.length) dir = 1;
+      else dir = currentIndex >= prev.idx ? -1 : 1;
+    }
+
+    setAutoTransition({ cover: prev.cover || FALLBACK_COVER, dir, key: `${newId}-${Date.now()}` });
+    if (autoAnimTimerRef.current) clearTimeout(autoAnimTimerRef.current);
+    autoAnimTimerRef.current = setTimeout(() => {
+      setAutoTransition(null);
+    }, 450);
+
+    lastTrackMetaRef.current = { id: newId, idx: currentIndex, cover: newCover };
+  }, [currentTrack?.id, currentIndex, queue.length]);
+
+  const getSlideSpan = () => {
+    const w = artStageRef.current?.offsetWidth || 300;
+    return w + 24;
+  };
 
   const handleArtTouchStart = (e) => {
+    if (artPhase === 'settling') return;
     const t = e.touches?.[0];
     if (!t) return;
-    artTouchRef.current = { x: t.clientX, y: t.clientY, moved: false, locked: false };
-    setArtSwiping(true);
+    const span = getSlideSpan();
+    artTouchRef.current = { x: t.clientX, y: t.clientY, moved: false, locked: false, isHorizontal: false, span };
   };
 
   const handleArtTouchMove = (e) => {
+    if (artPhase === 'settling') return;
     const t = e.touches?.[0];
     if (!t) return;
     const dx = t.clientX - artTouchRef.current.x;
@@ -116,19 +179,60 @@ const Player = () => {
     }
     if (artTouchRef.current.isHorizontal) {
       artTouchRef.current.moved = true;
-      const damped = Math.max(-140, Math.min(140, dx * 0.85));
-      setArtDragX(damped);
+      setArtPhase('dragging');
+      const limit = artTouchRef.current.span;
+      // Gentle rubber-band resistance if there's only 1 track in queue
+      const factor = hasAdjacent ? 1 : 0.28;
+      setArtDragX(Math.max(-limit, Math.min(limit, dx * factor)));
     }
   };
 
+  const commitSwipe = (dir) => {
+    const span = artTouchRef.current.span || getSlideSpan();
+    setArtPhase('settling');
+    setArtDragX(dir * span);
+    if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
+    artCommitTimerRef.current = setTimeout(() => {
+      swipeCommittedRef.current = true;
+      if (dir === -1) {
+        handleNext(false);
+      } else {
+        setCurrentIndex(prevIndex);
+      }
+      setArtPhase('snap-reset');
+      setArtDragX(0);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setArtPhase('idle');
+        });
+      });
+    }, 260);
+  };
+
   const handleArtTouchEnd = () => {
-    const dx = artDragX;
-    setArtSwiping(false);
-    setArtDragX(0);
-    if (artTouchRef.current.isHorizontal) {
-      if (dx < -60) handleNext(false);
-      else if (dx > 60) handlePrev();
+    // Pure tap (no horizontal drag): never enter 'settling' so onClick toggles play/pause reliably!
+    if (!artTouchRef.current.moved) {
+      setArtPhase('idle');
+      return;
     }
+    const dx = artDragX;
+    const threshold = Math.max(54, (artTouchRef.current.span || 300) * 0.22);
+    if (artTouchRef.current.isHorizontal && hasAdjacent) {
+      if (dx <= -threshold && nextTrack) {
+        commitSwipe(-1);
+        return;
+      }
+      if (dx >= threshold && prevTrack) {
+        commitSwipe(1);
+        return;
+      }
+    }
+    setArtPhase('settling');
+    setArtDragX(0);
+    if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
+    artCommitTimerRef.current = setTimeout(() => {
+      setArtPhase('idle');
+    }, 240);
   };
 
   const handleArtClick = () => {
@@ -256,52 +360,209 @@ const Player = () => {
           </div>
         </div>
 
-        {/* Center Hero Album Art (ambient glow + swipe Prev/Next + tap play/pause) */}
+        {/* Center Hero Album Art (tactile stacked card-deck swipe + ambient glow + reflection) */}
         <div className="mnp-hero">
-          <div className={`mnp-artwork-stage ${isPlaying ? 'playing' : 'paused'}`}>
-            <div
-              className="mnp-art-glow"
-              style={{ backgroundImage: `url("${cover}")` }}
-              aria-hidden="true"
-            />
-            <button
-              type="button"
-              className={`mnp-artwork-wrap ${isPlaying ? 'playing' : 'paused'} ${artSwiping ? 'swiping' : ''}`}
-              style={
-                artDragX !== 0
-                  ? { transform: `translate3d(${artDragX}px, 0, 0) rotate(${artDragX * 0.04}deg) scale(${isPlaying ? 0.98 : 0.92})` }
-                  : undefined
-              }
-              onClick={handleArtClick}
-              onTouchStart={handleArtTouchStart}
-              onTouchMove={handleArtTouchMove}
-              onTouchEnd={handleArtTouchEnd}
-              onTouchCancel={handleArtTouchEnd}
-              aria-label={isPlaying ? 'Pause' : 'Play'}
-            >
-              <img
-                src={cover}
-                alt={currentTrack.name}
-                className="mnp-artwork-img"
-                draggable={false}
-                onError={(e) => {
-                  e.currentTarget.src = FALLBACK_COVER;
-                }}
+          <div
+            className="mnp-art-carousel-viewport"
+            onTouchStart={handleArtTouchStart}
+            onTouchMove={handleArtTouchMove}
+            onTouchEnd={handleArtTouchEnd}
+            onTouchCancel={handleArtTouchEnd}
+          >
+            <div ref={artStageRef} className={`mnp-artwork-stage ${isPlaying ? 'playing' : 'paused'}`}>
+              <div
+                className="mnp-art-glow"
+                style={{ backgroundImage: `url("${cover}")` }}
+                aria-hidden="true"
               />
-              <span className="mnp-art-sheen" aria-hidden="true" />
-              {!isPlaying && (
-                <span className="mnp-art-paused-badge" aria-hidden="true">
-                  <IoMdPlay size={28} style={{ marginLeft: 3 }} />
-                </span>
-              )}
-            </button>
-            <div
-              className={`mnp-art-reflection ${isPlaying ? 'playing' : 'paused'}`}
-              style={{ backgroundImage: `url("${cover}")` }}
-              aria-hidden="true"
-            />
+              {(() => {
+                const span = artTouchRef.current.span || 324;
+                const progressRatio = Math.min(1, Math.abs(artDragX) / span);
+                const prevCover = prevTrack?.album?.images?.[0]?.url || FALLBACK_COVER;
+                const nextCover = nextTrack?.album?.images?.[0]?.url || FALLBACK_COVER;
+                const trackClass = `mnp-art-track ${autoTransition ? 'auto-animating' : artPhase}`;
+                const dragTilt = Math.max(-14, Math.min(14, artDragX * 0.048));
+                const centerBaseScale = isPlaying ? 1 : 0.94;
+                const centerScale = centerBaseScale - 0.12 * progressRatio;
+                const centerOpacity = Math.max(0.32, 1 - 0.56 * progressRatio);
+
+                const prevActive = artDragX > 0;
+                const nextActive = artDragX < 0;
+
+                // Side-by-side peek at rest; swiping pulls the top card off sideways while the incoming card moves in like a stack
+                const sideGap = 14;
+                const restOffset = span - 24 + sideGap;
+                const prevX = prevActive
+                  ? -restOffset * (1 - progressRatio)
+                  : -restOffset - (nextActive ? 18 * progressRatio : 0);
+                const prevScale = prevActive
+                  ? 0.84 + 0.16 * progressRatio
+                  : nextActive
+                    ? 0.78
+                    : 0.84;
+                const prevTilt = prevActive ? -5 * (1 - progressRatio) : -5;
+                const prevOpacity = prevActive
+                  ? 0.55 + 0.45 * progressRatio
+                  : nextActive
+                    ? 0.25
+                    : 0.52;
+
+                const nextX = nextActive
+                  ? restOffset * (1 - progressRatio)
+                  : restOffset + (prevActive ? 18 * progressRatio : 0);
+                const nextScale = nextActive
+                  ? 0.84 + 0.16 * progressRatio
+                  : prevActive
+                    ? 0.78
+                    : 0.84;
+                const nextTilt = nextActive ? 5 * (1 - progressRatio) : 5;
+                const nextOpacity = nextActive
+                  ? 0.55 + 0.45 * progressRatio
+                  : prevActive
+                    ? 0.25
+                    : 0.52;
+
+                return (
+                  <div className={trackClass}>
+                    {prevTrack && (
+                      <div
+                        className="mnp-art-slide mnp-art-slide-prev"
+                        aria-hidden="true"
+                        style={{
+                          zIndex: prevActive ? 2 : 1,
+                          transform: `translate3d(${prevX}px, 0, 0) scale(${prevScale}) rotate(${prevTilt}deg)`,
+                          opacity: autoTransition ? 0 : prevOpacity,
+                        }}
+                      >
+                        <div className="mnp-artwork-wrap adjacent">
+                          <img
+                            src={prevCover}
+                            alt=""
+                            className="mnp-artwork-img"
+                            draggable={false}
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_COVER;
+                            }}
+                          />
+                          <span className="mnp-art-sheen" />
+                        </div>
+                        <div
+                          className="mnp-art-reflection"
+                          style={{ backgroundImage: `url("${prevCover}")` }}
+                        />
+                      </div>
+                    )}
+
+                    {nextTrack && (
+                      <div
+                        className="mnp-art-slide mnp-art-slide-next"
+                        aria-hidden="true"
+                        style={{
+                          zIndex: nextActive ? 2 : 1,
+                          transform: `translate3d(${nextX}px, 0, 0) scale(${nextScale}) rotate(${nextTilt}deg)`,
+                          opacity: autoTransition ? 0 : nextOpacity,
+                        }}
+                      >
+                        <div className="mnp-artwork-wrap adjacent">
+                          <img
+                            src={nextCover}
+                            alt=""
+                            className="mnp-artwork-img"
+                            draggable={false}
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_COVER;
+                            }}
+                          />
+                          <span className="mnp-art-sheen" />
+                        </div>
+                        <div
+                          className="mnp-art-reflection"
+                          style={{ backgroundImage: `url("${nextCover}")` }}
+                        />
+                      </div>
+                    )}
+
+                    <div
+                      key={currentTrack.id}
+                      className={`mnp-art-slide mnp-art-slide-center ${
+                        autoTransition
+                          ? autoTransition.dir === -1
+                            ? 'mnp-auto-in-from-right'
+                            : 'mnp-auto-in-from-left'
+                          : ''
+                      }`}
+                      style={{
+                        zIndex: 3,
+                        transform: autoTransition
+                          ? undefined
+                          : `translate3d(${artDragX}px, ${Math.abs(artDragX) * 0.03}px, 0) scale(${centerScale}) rotate(${dragTilt}deg)`,
+                        opacity: autoTransition ? undefined : centerOpacity,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        className={`mnp-artwork-wrap ${isPlaying ? 'playing' : 'paused'}`}
+                        onClick={handleArtClick}
+                        aria-label={isPlaying ? 'Pause' : 'Play'}
+                      >
+                        <img
+                          src={cover}
+                          alt={currentTrack.name}
+                          className="mnp-artwork-img"
+                          draggable={false}
+                          onError={(e) => {
+                            e.currentTarget.src = FALLBACK_COVER;
+                          }}
+                        />
+                        <span className="mnp-art-sheen" aria-hidden="true" />
+                        {!isPlaying && (
+                          <span className="mnp-art-paused-badge" aria-hidden="true">
+                            <IoMdPlay size={30} style={{ marginLeft: 3 }} />
+                          </span>
+                        )}
+                      </button>
+                      <div
+                        className={`mnp-art-reflection ${isPlaying ? 'playing' : 'paused'}`}
+                        style={{ backgroundImage: `url("${cover}")` }}
+                        aria-hidden="true"
+                      />
+                    </div>
+
+                    {autoTransition && (
+                      <div
+                        key={`out-${autoTransition.key}`}
+                        className={`mnp-art-slide mnp-auto-outgoing ${
+                          autoTransition.dir === -1 ? 'mnp-auto-out-left' : 'mnp-auto-out-right'
+                        }`}
+                        aria-hidden="true"
+                        style={{ zIndex: 4 }}
+                      >
+                        <div className="mnp-artwork-wrap adjacent">
+                          <img
+                            src={autoTransition.cover}
+                            alt=""
+                            className="mnp-artwork-img"
+                            draggable={false}
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_COVER;
+                            }}
+                          />
+                          <span className="mnp-art-sheen" />
+                        </div>
+                        <div
+                          className="mnp-art-reflection"
+                          style={{ backgroundImage: `url("${autoTransition.cover}")` }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           </div>
-          <p className="mnp-art-hint">Swipe to skip · Tap to {isPlaying ? 'pause' : 'play'}</p>
+          <p className="mnp-art-hint">
+            {hasAdjacent ? 'Swipe to skip · ' : ''}Tap to {isPlaying ? 'pause' : 'play'}
+          </p>
         </div>
 
         {/* Title + Artist + Heart */}

@@ -98,7 +98,7 @@
   margin-top: 1px;
 }
 
-/* Clean square album art hero for mobile player with ambient glow & swipe-to-skip */
+/* Seamless 3-card album art swipe carousel for mobile player */
 .mnp-hero {
   flex: 1;
   display: flex;
@@ -107,18 +107,141 @@
   justify-content: center;
   gap: 14px;
   width: 100%;
-  padding: 12px 6px 14px;
+  padding: 12px 0 14px;
   min-height: 0;
+}
+
+.mnp-art-carousel-viewport {
+  width: calc(100% + 36px);
+  margin-inline: -18px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding-top: 12px;
+  padding-bottom: 26px;
+  touch-action: pan-y;
 }
 
 .mnp-artwork-stage {
   position: relative;
-  width: min(100%, 332px);
-  max-height: calc(100% - 26px);
+  width: min(79vw, 336px);
+  max-height: 100%;
   aspect-ratio: 1 / 1;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.mnp-art-track {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  will-change: transform;
+}
+
+.mnp-art-track.settling {
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mnp-art-track.dragging,
+.mnp-art-track.snap-reset {
+  transition: none;
+}
+
+.mnp-art-slide {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  will-change: transform, opacity;
+}
+
+.mnp-art-track.settling .mnp-art-slide {
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
+}
+
+.mnp-art-track.idle .mnp-art-slide {
+  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.36s ease;
+}
+
+.mnp-art-track.dragging .mnp-art-slide,
+.mnp-art-track.snap-reset .mnp-art-slide,
+.mnp-art-track.auto-animating .mnp-art-slide {
+  transition: none;
+}
+
+.mnp-art-track.auto-animating .mnp-art-slide-prev,
+.mnp-art-track.auto-animating .mnp-art-slide-next {
+  transition: opacity 0.2s ease;
+}
+
+/* Auto-advance / button skip card-stack animations (matches manual swipe feel) */
+.mnp-auto-outgoing {
+  pointer-events: none;
+}
+
+.mnp-auto-out-left {
+  animation: mnpAutoOutLeft 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mnp-auto-out-right {
+  animation: mnpAutoOutRight 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.mnp-auto-in-from-right {
+  animation: mnpAutoInRight 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mnp-auto-in-from-left {
+  animation: mnpAutoInLeft 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes mnpAutoOutLeft {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-115%, 12px, 0) scale(0.86) rotate(-14deg);
+    opacity: 0;
+  }
+}
+
+@keyframes mnpAutoOutRight {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(115%, 12px, 0) scale(0.86) rotate(14deg);
+    opacity: 0;
+  }
+}
+
+@keyframes mnpAutoInRight {
+  0% {
+    transform: translate3d(88%, 0, 0) scale(0.84) rotate(5deg);
+    opacity: 0.52;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes mnpAutoInLeft {
+  0% {
+    transform: translate3d(-88%, 0, 0) scale(0.84) rotate(-5deg);
+    opacity: 0.52;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 1;
+  }
 }
 
 .mnp-art-glow {
@@ -170,26 +293,18 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.25);
   cursor: pointer;
   transform-origin: center;
-  transition: transform 0.36s cubic-bezier(0.32, 0.72, 0, 1), box-shadow 0.36s ease;
+  transition: box-shadow 0.36s ease;
   -webkit-tap-highlight-color: transparent;
-  touch-action: pan-y;
 }
 
-.mnp-artwork-wrap.swiping {
-  transition: none;
-}
-
-.mnp-artwork-wrap.playing {
-  transform: scale(1);
+.mnp-artwork-wrap.adjacent {
+  cursor: default;
+  pointer-events: none;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.42);
 }
 
 .mnp-artwork-wrap.paused {
-  transform: scale(0.92);
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.42);
-}
-
-.mnp-artwork-wrap:active:not(.swiping) {
-  transform: scale(0.96);
 }
 
 .mnp-artwork-img {
