@@ -208,6 +208,30 @@
   align-items: center;
 }
 
+.add-pl-trigger {
+  color: #e2e8f0;
+}
+
+.add-pl-trigger:hover {
+  color: #ffffff;
+}
+
+.mnp-icon-btn .add-pl-wrap,
+.player-chip-btn .add-pl-wrap {
+  width: 100%;
+  height: 100%;
+  justify-content: center;
+}
+
+.mnp-icon-btn .add-pl-trigger,
+.player-chip-btn .add-pl-trigger {
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  justify-content: center;
+  color: inherit;
+}
+
 .add-pl-popover {
   position: absolute;
   right: 0;
