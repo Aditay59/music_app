@@ -19,12 +19,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -37,7 +37,7 @@ jobs:
           VITE_SPOTIFY_REDIRECT_URI: ${{ secrets.VITE_SPOTIFY_REDIRECT_URI }}
 
       - name: Upload built dist artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dist-bundle
           path: dist
@@ -51,21 +51,21 @@ jobs:
 
     steps:
       - name: Checkout repository (for netlify.toml & functions)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Download built dist artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: dist-bundle
           path: dist
 
       - name: Deploy to Netlify production
-        run: npx --yes netlify-cli deploy --prod --dir=dist --functions=netlify/functions --message "Deploy ${GITHUB_SHA::7} from main"
+        run: npx --yes netlify-cli deploy --prod --no-build --dir=dist --functions=netlify/functions --message "Deploy ${GITHUB_SHA::7} from main"
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
           NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
