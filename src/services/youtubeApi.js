@@ -2,8 +2,10 @@ const YT_API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY || '';
 const YT_CACHE_KEY = 'vs_yt_candidates_v6';
 const YT_HOME_CACHE_KEY = 'vs_home_yt_v3';
 const YT_LANG_CACHE_KEY = 'vs_home_yt_lang_v1';
+const YT_PLAYLIST_CACHE_KEY = 'vs_yt_playlist_cache_v1';
 const YT_SEARCH_BACKOFF_KEY = 'vs_yt_search_backoff_v1';
-const YT_CACHE_TTL_MS = 1000 * 60 * 60 * 6; // 6 hours for search cache
+const YT_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days in localStorage (saves 100/day search_list cap!)
+const YT_CACHE_MAX_ENTRIES = 300;
 const YT_HOME_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours for home trending cache
 const YT_BACKOFF_MS = 1000 * 60 * 15; // 15 min cooldown after 429/quota exhaustion
 
@@ -61,8 +63,18 @@ export function hasYouTubeKey() {
 
 function readCache() {
   try {
-    const raw = JSON.parse(sessionStorage.getItem(YT_CACHE_KEY) || '{}');
-    return raw && typeof raw === 'object' ? raw : {};
+    const raw = JSON.parse(localStorage.getItem(YT_CACHE_KEY) || 'null');
+    if (raw && typeof raw === 'object') return raw;
+    // One-time migration from older sessionStorage cache so existing matches are preserved
+    const legacy = JSON.parse(sessionStorage.getItem(YT_CACHE_KEY) || 'null');
+    if (legacy && typeof legacy === 'object') {
+      try {
+        localStorage.setItem(YT_CACHE_KEY, JSON.stringify(legacy));
+        sessionStorage.removeItem(YT_CACHE_KEY);
+      } catch {}
+      return legacy;
+    }
+    return {};
   } catch {
     return {};
   }
@@ -70,7 +82,14 @@ function readCache() {
 
 function writeCache(cache) {
   try {
-    sessionStorage.setItem(YT_CACHE_KEY, JSON.stringify(cache));
+    const entries = Object.entries(cache || {});
+    const now = Date.now();
+    // Prune expired entries first, then keep the newest YT_CACHE_MAX_ENTRIES to stay well under 5MB
+    const fresh = entries
+      .filter(([, val]) => val && now - (val.ts || 0) < YT_CACHE_TTL_MS)
+      .sort((a, b) => (b[1]?.ts || 0) - (a[1]?.ts || 0))
+      .slice(0, YT_CACHE_MAX_ENTRIES);
+    localStorage.setItem(YT_CACHE_KEY, JSON.stringify(Object.fromEntries(fresh)));
   } catch {}
 }
 
@@ -542,4 +561,167 @@ export async function fetchYouTubeLanguageShelf(langKey, query, title) {
   } catch {}
 
   return shelf;
+}
+
+/**
+ * Parses a YouTube / YouTube Music playlist URL or raw playlist ID (PL..., OLAK5uy_..., RDCLAK5uy_...).
+ */
+export function parseYouTubePlaylistId(input) {
+  const raw = String(input || '').trim();
+  if (!raw) return '';
+  try {
+    if (raw.includes('http://') || raw.includes('https://') || raw.includes('list=')) {
+      const u = new URL(raw.startsWith('http') ? raw : `https://youtube.com/playlist?${raw.replace(/^\?/, '')}`);
+      const list = u.searchParams.get('list');
+      if (list && /^[A-Za-z0-9_-]{10,80}$/.test(list)) return list;
+    }
+  } catch {}
+  if (/^[A-Za-z0-9_-]{10,80}$/.test(raw)) return raw;
+  return '';
+}
+
+/**
+ * Imports up to 50 tracks from a public YouTube / YouTube Music playlist using:
+ *   - playlists.list (1 general unit)
+ *   - playlistItems.list (1 general unit per 50 tracks)
+ *   - videos.list (1 general unit batched for durations & embeddability)
+ * Uses 0 search_list quota! Cached 12 hours in localStorage.
+ */
+export async function fetchYouTubePlaylistTracks(playlistIdOrUrl, { maxItems = 50 } = {}) {
+  const playlistId = parseYouTubePlaylistId(playlistIdOrUrl);
+  if (!playlistId) {
+    throw new Error('Paste a valid YouTube / YouTube Music playlist link or playlist ID.');
+  }
+  if (!hasYouTubeKey()) {
+    throw new Error('YouTube API key is not configured.');
+  }
+
+  try {
+    const all = JSON.parse(localStorage.getItem(YT_PLAYLIST_CACHE_KEY) || '{}');
+    const hit = all[playlistId];
+    if (hit && Date.now() - hit.ts < YT_HOME_TTL_MS && hit.data?.tracks?.length) {
+      return hit.data;
+    }
+  } catch {}
+
+  const limit = Math.min(50, Math.max(1, maxItems));
+  const metaUrl = new URL('https://www.googleapis.com/youtube/v3/playlists');
+  metaUrl.searchParams.set('part', 'snippet');
+  metaUrl.searchParams.set('id', playlistId);
+  metaUrl.searchParams.set('key', YT_API_KEY);
+
+  const itemsUrl = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
+  itemsUrl.searchParams.set('part', 'snippet,contentDetails');
+  itemsUrl.searchParams.set('playlistId', playlistId);
+  itemsUrl.searchParams.set('maxResults', String(limit));
+  itemsUrl.searchParams.set('key', YT_API_KEY);
+
+  const [metaRes, itemsRes] = await Promise.all([fetch(metaUrl.toString()), fetch(itemsUrl.toString())]);
+  if (!itemsRes.ok) {
+    let msg = `Could not load playlist (${itemsRes.status})`;
+    try {
+      const err = await itemsRes.json();
+      msg = err?.error?.message || msg;
+    } catch {}
+    throw new Error(msg);
+  }
+
+  const metaJson = metaRes.ok ? await metaRes.json().catch(() => ({})) : {};
+  const plSnippet = metaJson?.items?.[0]?.snippet || {};
+  const playlistTitle = decodeHtmlEntities(plSnippet.title || 'YouTube Playlist');
+  const playlistThumb =
+    plSnippet.thumbnails?.maxres?.url ||
+    plSnippet.thumbnails?.high?.url ||
+    plSnippet.thumbnails?.medium?.url ||
+    plSnippet.thumbnails?.default?.url ||
+    '';
+
+  const itemsJson = await itemsRes.json();
+  const rawEntries = (itemsJson?.items || [])
+    .map((it) => {
+      const videoId = it?.contentDetails?.videoId || it?.snippet?.resourceId?.videoId || '';
+      const rawTitle = decodeHtmlEntities(it?.snippet?.title || '');
+      if (!videoId || rawTitle === 'Deleted video' || rawTitle === 'Private video') return null;
+      return {
+        videoId,
+        title: rawTitle || 'Untitled',
+        channelTitle: decodeHtmlEntities(
+          it?.snippet?.videoOwnerChannelTitle || it?.snippet?.channelTitle || 'YouTube'
+        ),
+        thumbnail:
+          it?.snippet?.thumbnails?.maxres?.url ||
+          it?.snippet?.thumbnails?.high?.url ||
+          it?.snippet?.thumbnails?.medium?.url ||
+          it?.snippet?.thumbnails?.default?.url ||
+          playlistThumb,
+      };
+    })
+    .filter(Boolean);
+
+  if (!rawEntries.length) {
+    throw new Error('No playable videos found in that playlist (check if it is public).');
+  }
+
+  // Single batched videos.list call (1 general quota unit) for durations + embeddable filter
+  const metaMap = {};
+  try {
+    const ids = rawEntries.map((e) => e.videoId).join(',');
+    const vUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
+    vUrl.searchParams.set('part', 'contentDetails,status');
+    vUrl.searchParams.set('id', ids);
+    vUrl.searchParams.set('key', YT_API_KEY);
+    const vRes = await fetch(vUrl.toString());
+    if (vRes.ok) {
+      const vData = await vRes.json();
+      for (const v of vData?.items || []) {
+        metaMap[v.id] = {
+          durationSec: parseIsoDurationSec(v?.contentDetails?.duration),
+          embeddable: v?.status?.embeddable !== false,
+          blockedIn: Array.isArray(v?.contentDetails?.regionRestriction?.blocked)
+            ? v.contentDetails.regionRestriction.blocked
+            : [],
+        };
+      }
+    }
+  } catch {}
+
+  const seen = new Set();
+  const tracks = [];
+  for (const entry of rawEntries) {
+    if (seen.has(entry.videoId)) continue;
+    seen.add(entry.videoId);
+    const m = metaMap[entry.videoId];
+    if (m && (m.embeddable === false || m.blockedIn.includes('IN'))) continue;
+    tracks.push(
+      ytCandidateToTrack(
+        {
+          ...entry,
+          durationSec: m?.durationSec || 0,
+        },
+        playlistTitle
+      )
+    );
+  }
+
+  if (!tracks.length) {
+    throw new Error('All videos in that playlist are unavailable or disable embedding.');
+  }
+
+  const result = {
+    playlist: {
+      id: playlistId,
+      title: playlistTitle,
+      channelTitle: decodeHtmlEntities(plSnippet.channelTitle || ''),
+      thumbnail: playlistThumb || tracks[0]?.album?.images?.[0]?.url || '',
+    },
+    tracks,
+  };
+
+  try {
+    const all = JSON.parse(localStorage.getItem(YT_PLAYLIST_CACHE_KEY) || '{}');
+    all[playlistId] = { ts: Date.now(), data: result };
+    localStorage.setItem(YT_PLAYLIST_CACHE_KEY, JSON.stringify(all));
+  } catch {}
+
+  return result;
 }

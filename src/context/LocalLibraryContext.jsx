@@ -344,6 +344,34 @@ export const LocalLibraryProvider = ({ children }) => {
     );
   }, []);
 
+  const upsertYouTubePlaylist = useCallback(({ playlistId, name, description, tracks, thumbnail }) => {
+    const cleanId = `yt_pl_${playlistId}`;
+    const safeTracks = (tracks || []).filter((t) => t?.id);
+    if (!safeTracks.length) return null;
+    const images = thumbnail
+      ? [{ url: thumbnail }]
+      : safeTracks[0]?.album?.images || [];
+    setPlaylists((prev) => {
+      const idx = prev.findIndex((p) => p.id === cleanId);
+      const nextEntry = {
+        id: cleanId,
+        name: name || 'YouTube Playlist',
+        description: description || 'Imported YouTube playlist',
+        tracks: safeTracks,
+        isCustom: true,
+        isYouTube: true,
+        images,
+      };
+      if (idx !== -1) {
+        const copy = [...prev];
+        copy[idx] = nextEntry;
+        return copy;
+      }
+      return [nextEntry, ...prev];
+    });
+    return cleanId;
+  }, []);
+
   const recordRecent = useCallback((track) => {
     if (!track?.id) return;
     setRecentTracks((prev) => [track, ...prev.filter((t) => t.id !== track.id)].slice(0, 8));
@@ -363,6 +391,7 @@ export const LocalLibraryProvider = ({ children }) => {
         deletePlaylist,
         renamePlaylist,
         upsertLocalPlaylist,
+        upsertYouTubePlaylist,
         addTrackToPlaylist,
         removeTrackFromPlaylist,
         reorderPlaylistTracks,
