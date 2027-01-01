@@ -66,6 +66,7 @@ const Player = () => {
     progress,
     duration,
     volume,
+    backgroundAudio,
     isMuted,
     isShuffle,
     repeatMode,
@@ -932,9 +933,7 @@ const Player = () => {
               </button>
               {ytTrack ? (
                 <span className="mnp-vol-hw-note">
-                  {isMuted || volume === 0
-                    ? 'Muted — tap speaker to unmute'
-                    : 'Use phone buttons for YouTube volume'}
+                  {isMuted || volume === 0 ? 'Muted — tap speaker to unmute' : 'Use your device volume buttons'}
                 </span>
               ) : (
                 <>

@@ -20,6 +20,7 @@ const AudioPlayer = () => {
     progress,
     duration,
     volume,
+    backgroundAudio,
     isMuted,
     isShuffle,
     repeatMode,
@@ -206,16 +207,18 @@ const AudioPlayer = () => {
                     <IoMdVolumeHigh size={18} />
                   )}
                 </button>
-                <input
-                  type="range"
-                  className="seek-slider volume-slider"
-                  min={0}
-                  max={1}
-                  step={0.02}
-                  value={isMuted ? 0 : volume}
-                  onChange={(e) => setVolume(Number(e.target.value))}
-                  style={{ '--pct': `${(isMuted ? 0 : volume) * 100}%` }}
-                />
+                {!backgroundAudio && (
+                  <input
+                    type="range"
+                    className="seek-slider volume-slider"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={isMuted ? 0 : volume}
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    style={{ '--pct': `${(isMuted ? 0 : volume) * 100}%` }}
+                  />
+                )}
               </div>
             </div>
           </div>

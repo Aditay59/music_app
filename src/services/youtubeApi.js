@@ -1,6 +1,5 @@
 import { buildCanonicalTrackKey, saveCanonicalVideo } from './discovery/canonicalVideoStore';
 
-const YT_API_KEY = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_YOUTUBE_API_KEY) || '';
 const YT_CACHE_KEY = 'vs_yt_candidates_v6';
 const YT_HOME_CACHE_KEY = 'vs_home_yt_v4';
 const YT_OFFICIAL_HOME_PLAYLISTS = [
@@ -71,8 +70,13 @@ const FAN_LYRIC_RE =
 const VARIANT_PENALTY_RE =
   /\b(slowed|reverb|8d|nightcore|sped up|lofi|lo-fi|remix|mashup|hardtekk|hardstyle|phonk|bass boosted|chopped|acoustic|live|concert|cover|tribute|parody|meets berklee|medley|session|unplugged|jukebox)\b/i;
 
-export function hasYouTubeKey() {
-  return Boolean(YT_API_KEY && YT_API_KEY.trim().length > 10);
+function youtubeDataUrl(resource) {
+  const origin = globalThis.location?.origin || 'http://localhost:5173';
+  return new URL(`/api/tunebox/youtube-data/${resource}`, origin);
+}
+
+export function isYouTubeDiscoveryEnabled() {
+  return import.meta.env?.VITE_TUNEBOX_YOUTUBE_ENABLED !== 'false';
 }
 
 function readCache() {
@@ -325,8 +329,8 @@ export async function searchYouTubeCandidates(
 ) {
   const q = String(query || '').trim();
   if (!q) return [];
-  if (!hasYouTubeKey()) {
-    throw new Error('YouTube API key is not configured.');
+  if (!isYouTubeDiscoveryEnabled()) {
+    throw new Error('YouTube discovery is disabled.');
   }
 
   const cacheKey = `${q.toLowerCase()}|${norm(artistHint)}|${norm(albumHint)}|${Math.round(durationMsHint / 1000)}`;
@@ -356,13 +360,11 @@ export async function searchYouTubeCandidates(
     throw new Error('429 YouTube daily search quota reached (backed off).');
   }
 
-  const url = new URL('https://www.googleapis.com/youtube/v3/search');
-  url.searchParams.set('part', 'snippet');
+  const url = youtubeDataUrl('search');
   url.searchParams.set('type', 'video');
   url.searchParams.set('videoEmbeddable', 'true');
   url.searchParams.set('maxResults', String(Math.min(20, Math.max(8, maxResults))));
   url.searchParams.set('q', q);
-  url.searchParams.set('key', YT_API_KEY);
 
   const res = await fetch(url.toString());
   if (!res.ok) {
@@ -398,10 +400,8 @@ export async function searchYouTubeCandidates(
   if (uniqueItems.length > 0) {
     try {
       const ids = uniqueItems.map((it) => it.id.videoId).join(',');
-      const vUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-      vUrl.searchParams.set('part', 'statistics,contentDetails,status');
+      const vUrl = youtubeDataUrl('videos');
       vUrl.searchParams.set('id', ids);
-      vUrl.searchParams.set('key', YT_API_KEY);
       const vRes = await fetch(vUrl.toString());
       if (vRes.ok) {
         const vData = await vRes.json();
@@ -506,14 +506,12 @@ export function ytCandidateToTrack(item, sectionLabel = 'YouTube') {
  * Fetches trending music videos using videos.list?chart=mostPopular (ONLY 1 quota unit!).
  */
 export async function fetchYouTubeTrendingMusic(regionCode = 'IN', maxResults = 18) {
-  if (!hasYouTubeKey()) return [];
-  const url = new URL('https://www.googleapis.com/youtube/v3/videos');
-  url.searchParams.set('part', 'snippet,contentDetails,status,statistics');
+  if (!isYouTubeDiscoveryEnabled()) return [];
+  const url = youtubeDataUrl('videos');
   url.searchParams.set('chart', 'mostPopular');
   url.searchParams.set('videoCategoryId', '10'); // Music
   url.searchParams.set('regionCode', regionCode);
   url.searchParams.set('maxResults', String(Math.min(30, Math.max(8, maxResults))));
-  url.searchParams.set('key', YT_API_KEY);
 
   const res = await fetch(url.toString());
   if (!res.ok) return [];
@@ -557,7 +555,7 @@ export async function fetchYouTubeTrendingMusic(regionCode = 'IN', maxResults = 
  * Cached 12 hours in localStorage; serves stale cache if refresh fails.
  */
 export async function fetchYouTubeHomeShelves() {
-  if (!hasYouTubeKey()) return { shelves: [], quickPicks: [], quotaLimited: false };
+  if (!isYouTubeDiscoveryEnabled()) return { shelves: [], quickPicks: [], quotaLimited: false };
 
   let stale = null;
   try {
@@ -628,7 +626,7 @@ export async function fetchYouTubeHomeShelves() {
  * Only hits search.list when a user explicitly taps an extra chip like Telugu or Pop.
  */
 export async function fetchYouTubeLanguageShelf(langKey, query, title) {
-  if (!hasYouTubeKey() || !langKey || !query) return null;
+  if (!isYouTubeDiscoveryEnabled() || !langKey || !query) return null;
   try {
     const all = JSON.parse(localStorage.getItem(YT_LANG_CACHE_KEY) || '{}');
     const hit = all[langKey];
@@ -685,8 +683,8 @@ export async function fetchYouTubePlaylistTracks(playlistIdOrUrl, { maxItems = 5
   if (!playlistId) {
     throw new Error('Paste a valid YouTube / YouTube Music playlist link or playlist ID.');
   }
-  if (!hasYouTubeKey()) {
-    throw new Error('YouTube API key is not configured.');
+  if (!isYouTubeDiscoveryEnabled()) {
+    throw new Error('YouTube discovery is disabled.');
   }
 
   try {
@@ -698,16 +696,12 @@ export async function fetchYouTubePlaylistTracks(playlistIdOrUrl, { maxItems = 5
   } catch {}
 
   const limit = Math.min(50, Math.max(1, maxItems));
-  const metaUrl = new URL('https://www.googleapis.com/youtube/v3/playlists');
-  metaUrl.searchParams.set('part', 'snippet');
+  const metaUrl = youtubeDataUrl('playlists');
   metaUrl.searchParams.set('id', playlistId);
-  metaUrl.searchParams.set('key', YT_API_KEY);
 
-  const itemsUrl = new URL('https://www.googleapis.com/youtube/v3/playlistItems');
-  itemsUrl.searchParams.set('part', 'snippet,contentDetails');
+  const itemsUrl = youtubeDataUrl('playlistItems');
   itemsUrl.searchParams.set('playlistId', playlistId);
   itemsUrl.searchParams.set('maxResults', String(limit));
-  itemsUrl.searchParams.set('key', YT_API_KEY);
 
   const [metaRes, itemsRes] = await Promise.all([fetch(metaUrl.toString()), fetch(itemsUrl.toString())]);
   if (!itemsRes.ok) {
@@ -759,10 +753,8 @@ export async function fetchYouTubePlaylistTracks(playlistIdOrUrl, { maxItems = 5
   const metaMap = {};
   try {
     const ids = rawEntries.map((e) => e.videoId).join(',');
-    const vUrl = new URL('https://www.googleapis.com/youtube/v3/videos');
-    vUrl.searchParams.set('part', 'contentDetails,status');
+    const vUrl = youtubeDataUrl('videos');
     vUrl.searchParams.set('id', ids);
-    vUrl.searchParams.set('key', YT_API_KEY);
     const vRes = await fetch(vUrl.toString());
     if (vRes.ok) {
       const vData = await vRes.json();
@@ -839,7 +831,7 @@ export async function resolveYouTubeAlbumPlaylistMap(albumTitle, artistName, tra
     .replace(/\s*-\s*(single|ep)\s*$/i, '')
     .trim();
   const cleanArtist = String(artistName || '').split(/[,&]| feat\.?| ft\.?/i)[0].trim();
-  if (!cleanAlbum || !tracks.length || !hasYouTubeKey()) return {};
+  if (!cleanAlbum || !tracks.length || !isYouTubeDiscoveryEnabled()) return {};
 
   const mapKey = `${norm(cleanAlbum)}|${norm(cleanArtist)}`;
   try {
@@ -864,12 +856,10 @@ export async function resolveYouTubeAlbumPlaylistMap(albumTitle, artistName, tra
     } catch {}
     if (!items.length) return {};
   } else {
-    const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
-    searchUrl.searchParams.set('part', 'snippet');
+    const searchUrl = youtubeDataUrl('search');
     searchUrl.searchParams.set('type', 'playlist');
     searchUrl.searchParams.set('maxResults', '8');
     searchUrl.searchParams.set('q', `${cleanAlbum} ${cleanArtist}`.trim());
-    searchUrl.searchParams.set('key', YT_API_KEY);
 
     const res = await fetch(searchUrl.toString());
     if (!res.ok) {

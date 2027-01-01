@@ -10,9 +10,9 @@ import {
   searchITunesTracks,
 } from '../services/itunesApi';
 import { fetchTrendingAudius, searchAudiusTracks } from '../services/audiusApi';
-import { hasYouTubeKey, ytCandidateToTrack } from '../services/youtubeApi';
+import { isYouTubeDiscoveryEnabled, ytCandidateToTrack } from '../services/youtubeApi';
 import { discoverYouTubeVideoCandidates } from '../services/discovery/discoveryRouter';
-import { dedupeTracks, hasCatalogTitleMatch } from '../services/songMatcher';
+import { dedupeTracks, findLocalVideoMatch, hasCatalogTitleMatch } from '../services/songMatcher';
 import { useLocalLibrary } from '../context/LocalLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
@@ -50,6 +50,10 @@ const Search = ({ onSwitchToFree }) => {
   const [ytLoading, setYtLoading] = useState(false);
   const [ytError, setYtError] = useState('');
   const [ytSearchedFor, setYtSearchedFor] = useState('');
+  const localVideoMatches = useMemo(
+    () => ytResults.map((video) => findLocalVideoMatch(video, localPlaylists)),
+    [ytResults, localPlaylists]
+  );
   const [activeTab, setActiveTab] = useState('all'); // 'all' | 'songs' | 'albums' | 'audius' | 'youtube'
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -108,7 +112,7 @@ const Search = ({ onSwitchToFree }) => {
 
   const runYouTubeSearch = async (rawQuery) => {
     const q = String(rawQuery ?? query).trim();
-    if (!q || !hasYouTubeKey()) return;
+    if (!q || !isYouTubeDiscoveryEnabled()) return;
     setYtLoading(true);
     setYtError('');
     setYtSearchedFor(q);
@@ -220,7 +224,7 @@ const Search = ({ onSwitchToFree }) => {
           setAudiusTracks(nextAudius);
           // Auto-search YouTube when catalog has ZERO results OR none of them genuinely match the title (e.g. "hood talk" vs "HOOD 06")
           const matchedCatalog = hasCatalogTitleMatch(trimmed, [...nextItunes, ...nextAudius]);
-          if (!matchedCatalog && hasYouTubeKey()) {
+          if (!matchedCatalog && isYouTubeDiscoveryEnabled()) {
             runYouTubeSearch(trimmed);
           }
 
@@ -537,7 +541,7 @@ const Search = ({ onSwitchToFree }) => {
         onSubmit={(e) => {
           e.preventDefault();
           inputRef.current?.blur();
-          if (free && query.trim().length >= 2 && hasYouTubeKey()) {
+          if (free && query.trim().length >= 2 && isYouTubeDiscoveryEnabled()) {
             runYouTubeSearch(query);
           }
         }}
@@ -689,7 +693,7 @@ const Search = ({ onSwitchToFree }) => {
         <div className="empty-state">
           <FaSearch size={30} />
           <p>{query ? `No tracks found for "${query}"` : 'Type a song or artist name'}</p>
-          {free && query.trim().length >= 2 && hasYouTubeKey() && (
+          {free && query.trim().length >= 2 && isYouTubeDiscoveryEnabled() && (
             <button
               type="button"
               className="yt-search-btn"
@@ -706,7 +710,7 @@ const Search = ({ onSwitchToFree }) => {
             <div className="search-filter-tabs" role="tablist" aria-label="Filter results">
               {[
                 { key: 'all', label: 'All' },
-                ...(hasYouTubeKey() ? [{ key: 'youtube', label: 'YouTube' }] : []),
+                ...(isYouTubeDiscoveryEnabled() ? [{ key: 'youtube', label: 'YouTube' }] : []),
                 { key: 'songs', label: 'Songs' },
                 { key: 'albums', label: 'Albums' },
                 { key: 'audius', label: 'Audius' },
@@ -730,7 +734,7 @@ const Search = ({ onSwitchToFree }) => {
             </div>
           )}
 
-          {(activeTab === 'all' || activeTab === 'youtube') && query.trim().length >= 2 && hasYouTubeKey() && (ytResults.length > 0 || ytLoading || ytError || ytSearchedFor !== query.trim()) && (
+          {(activeTab === 'all' || activeTab === 'youtube') && query.trim().length >= 2 && isYouTubeDiscoveryEnabled() && (ytResults.length > 0 || ytLoading || ytError || ytSearchedFor !== query.trim()) && (
             <section className="lib-section">
               <div className="search-section-head">
                 <div className="search-section-title-group">
@@ -795,6 +799,19 @@ const Search = ({ onSwitchToFree }) => {
                           <p className="sr-sub">{item.channelTitle}</p>
                         </div>
                         <div className="sr-right">
+                          {localVideoMatches[idx] && (
+                            <button
+                              type="button"
+                              className="yt-search-btn"
+                              title="Play the imported audio file with lock-screen support"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                playTracks([localVideoMatches[idx]], 0, 'Local Library');
+                              }}
+                            >
+                              Play local copy
+                            </button>
+                          )}
                           <span className="sr-dur">
                             {item.durationSec > 0 ? formatTime(item.durationSec) : <FaYoutube size={13} color="#a7a7a7" />}
                           </span>

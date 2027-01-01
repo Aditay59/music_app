@@ -14,6 +14,30 @@ export function normalizeText(str) {
     .trim();
 }
 
+// Only offer an imported recording when its metadata identifies one playable local file.
+export function findLocalVideoMatch(video, playlists) {
+  const title = normalizeText((video.title || '').replace(/\s*[(\[]official (?:music video|video|audio)[)\]]\s*$/i, ''));
+  const channel = normalizeText((video.channelTitle || '').replace(/\s*-\s*Topic$/i, ''));
+  if (!title || !channel) return null;
+
+  let match = null;
+  for (const playlist of playlists) {
+    for (const track of playlist.tracks || []) {
+      if (track.source !== 'local' || !track.id || !track.preview_url?.startsWith('blob:')) continue;
+      const artist = normalizeText(track.artists?.[0]?.name);
+      const name = normalizeText(track.name);
+      if (!artist || artist === 'local file' || !name) continue;
+      const matchesTitle = title === name && channel === artist;
+      if (!matchesTitle && title !== `${artist} ${name}`) continue;
+      const seconds = (track.full_duration_ms || track.duration_ms) / 1000;
+      if (seconds > 0 && video.durationSec > 0 && Math.abs(seconds - video.durationSec) > 5) continue;
+      if (match && match.id !== track.id) return null;
+      match = track;
+    }
+  }
+  return match;
+}
+
 export function trackFingerprint(track) {
   const title = String(track?.name || track?.title || '')
     .toLowerCase()

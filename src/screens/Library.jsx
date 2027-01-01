@@ -6,7 +6,7 @@ import { fetchITunesAlbumTracks, searchITunesAlbums, searchITunesTracks } from '
 import { fetchTrendingAudius } from '../services/audiusApi';
 import {
   fetchYouTubeHomeShelves,
-  hasYouTubeKey,
+  isYouTubeDiscoveryEnabled,
 } from '../services/youtubeApi';
 import { dedupeTracks } from '../services/songMatcher';
 import { getOrCreateUserName } from '../utils/funkyName';
@@ -331,7 +331,7 @@ const Library = ({ onSwitchToFree }) => {
   const [loadingChip, setLoadingChip] = useState('');
 
   const free = isDemoMode();
-  const useYouTubeHome = free && hasYouTubeKey();
+  const useYouTubeHome = free && isYouTubeDiscoveryEnabled();
 
   useEffect(() => {
     if (!free) return;

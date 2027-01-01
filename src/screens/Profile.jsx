@@ -26,7 +26,10 @@ import '../styles/favourites.css';
 
 const Profile = ({ demo, onSignOut }) => {
   const { playlists, likedTracks, recentTracks } = useLocalLibrary();
-  const { autoplay, toggleAutoplay, eq, toggleEq, setEqBand, applyEqPreset, resetEq } = usePlayer();
+  const {
+    autoplay, toggleAutoplay, eq, toggleEq, setEqBand, applyEqPreset, resetEq,
+    mobileAudio, backgroundAudio, preferBackgroundAudio, toggleBackgroundAudio,
+  } = usePlayer();
   const [info, setInfo] = useState({
     name: demo ? getOrCreateUserName() : 'Spotify User',
     email: demo ? 'Free Mode · Local Library' : '',
@@ -304,7 +307,7 @@ const Profile = ({ demo, onSignOut }) => {
         </div>
       </div>
 
-      <div className={`profile-card eq-card eq-accordion ${eqOpen ? 'is-open' : ''}`}>
+      {!backgroundAudio && <div className={`profile-card eq-card eq-accordion ${eqOpen ? 'is-open' : ''}`}>
         <div
           role="button"
           tabIndex={0}
@@ -412,10 +415,32 @@ const Profile = ({ demo, onSignOut }) => {
             </div>
           </div>
         </div>
-      </div>
+      </div>}
 
       <div className="profile-card">
         <h3 className="section-label" style={{ marginBottom: 4 }}>Preferences</h3>
+
+        {mobileAudio && (
+          <div className="profile-row">
+            <div>
+              <p className="profile-row-title">Background playback</p>
+              <p className="profile-row-sub">
+                {preferBackgroundAudio === backgroundAudio
+                  ? 'Keep supported audio playing when the screen locks. Use device volume. Turn off to use the equalizer.'
+                  : 'Reopen VibeStream to apply this change.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className={`autoplay-pill ${preferBackgroundAudio ? 'active' : ''}`}
+              aria-pressed={preferBackgroundAudio}
+              aria-label="Background playback"
+              onClick={toggleBackgroundAudio}
+            >
+              {preferBackgroundAudio ? 'ON' : 'OFF'}
+            </button>
+          </div>
+        )}
 
         <div className="profile-row">
           <div>

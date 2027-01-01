@@ -1,6 +1,6 @@
 import {
   fetchYouTubePlaylistTracks,
-  hasYouTubeKey,
+  isYouTubeDiscoveryEnabled,
   resolveYouTubeAlbumPlaylistMap,
   searchYouTubeCandidates,
 } from '../youtubeApi';
@@ -8,7 +8,7 @@ import { normalizeDiscoveryCandidate, PROVIDER_IDS } from './types';
 
 export const youTubeDataProvider = {
   id: PROVIDER_IDS.YOUTUBE_DATA,
-  isConfigured: () => hasYouTubeKey(),
+  isConfigured: () => isYouTubeDiscoveryEnabled(),
 
   async searchVideoIds(query, opts = {}) {
     // Delegate fallback exclusively to discoveryRouter so SerpApi is never double-called
