@@ -10,7 +10,8 @@ import {
   searchITunesTracks,
 } from '../services/itunesApi';
 import { fetchTrendingAudius, searchAudiusTracks } from '../services/audiusApi';
-import { hasYouTubeKey, searchYouTubeCandidates } from '../services/youtubeApi';
+import { hasYouTubeKey, ytCandidateToTrack } from '../services/youtubeApi';
+import { discoverYouTubeVideoCandidates } from '../services/discovery/discoveryRouter';
 import { dedupeTracks, hasCatalogTitleMatch } from '../services/songMatcher';
 import { useLocalLibrary } from '../context/LocalLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
@@ -112,8 +113,21 @@ const Search = ({ onSwitchToFree }) => {
     setYtError('');
     setYtSearchedFor(q);
     try {
-      const items = await searchYouTubeCandidates(q, { maxResults: 15 });
+      const res = await discoverYouTubeVideoCandidates(q, { maxResults: 15 });
+      const items = (res.candidates || []).map(
+        (c) =>
+          c.raw || {
+            videoId: c.videoId,
+            title: c.title,
+            channelTitle: c.artist,
+            thumbnail: c.artworkUrl,
+            durationSec: c.durationSec,
+          }
+      );
       setYtResults(items);
+      if (!items.length && res.reason) {
+        setYtError(res.reason);
+      }
     } catch (err) {
       setYtResults([]);
       setYtError(err?.message || 'Could not search YouTube right now.');
@@ -375,6 +389,7 @@ const Search = ({ onSwitchToFree }) => {
     const liked = isLiked(track.id);
     const isAudius = track.source === 'audius';
     const isLocal = track.source === 'local';
+    const durMs = track?.full_duration_ms || track?.duration_ms || 0;
 
     return (
       <div
@@ -387,12 +402,13 @@ const Search = ({ onSwitchToFree }) => {
             src={track?.album?.images?.[0]?.url || FALLBACK_COVER}
             alt={track?.name}
             className="playlist-img"
+            loading="lazy"
             onError={(e) => {
               e.currentTarget.src = FALLBACK_COVER;
             }}
           />
           <div className="playlist-play-fab">
-            <FaPlay size={15} style={{ marginLeft: 2 }} />
+            <FaPlay size={14} style={{ marginLeft: 2 }} />
           </div>
         </div>
         <div className="card-meta-row">
@@ -419,27 +435,85 @@ const Search = ({ onSwitchToFree }) => {
         </div>
         <div className="card-footer">
           <span>
-            {isLocal ? (
-              <span className="source-pill-badge local-pill">Local Full</span>
-            ) : isAudius ? (
-              <span className="source-pill-badge audius-pill">Full Song</span>
-            ) : free ? (
-              <span className="source-pill-badge preview-pill">
-                {hasYouTubeKey() ? 'Full Auto' : '30s Preview'}
-              </span>
-            ) : (
-              track?.album?.release_date?.slice(0, 4) || track?.genre || ''
-            )}
+            {isLocal ? 'Local' : isAudius ? 'Full' : ''}
           </span>
-          <span>
-            {track?.full_duration_ms || track?.duration_ms
-              ? formatTime((track.full_duration_ms || track.duration_ms) / 1000)
-              : '—'}
+          <span>{durMs > 0 ? formatTime(durMs / 1000) : '—'}</span>
+        </div>
+      </div>
+    );
+  };
+
+  const renderTrackRow = (track, idx, list) => {
+    const liked = isLiked(track.id);
+    const isAudius = track.source === 'audius';
+    const isLocal = track.source === 'local';
+    const artistLine = (track?.artists || []).map((a) => a.name).filter(Boolean).join(', ');
+    const albumName =
+      track?.album?.name && !['audius', 'local', 'youtube'].includes(track.album.name.toLowerCase())
+        ? track.album.name
+        : '';
+    const durMs = track?.full_duration_ms || track?.duration_ms || 0;
+
+    return (
+      <div
+        key={track.id}
+        className="sr-row"
+        onClick={() => handlePlayFromList(list, idx)}
+      >
+        <div className="sr-thumb-wrap">
+          <img
+            src={track?.album?.images?.[0]?.url || FALLBACK_COVER}
+            alt={track?.name}
+            className="sr-thumb"
+            loading="lazy"
+            onError={(e) => {
+              e.currentTarget.src = FALLBACK_COVER;
+            }}
+          />
+          <span className="sr-thumb-play" aria-hidden="true">
+            <FaPlay size={12} style={{ marginLeft: 2 }} />
+          </span>
+        </div>
+
+        <div className="sr-meta">
+          <p className="sr-title">{track?.name}</p>
+          <p className="sr-sub">
+            {isLocal ? (
+              <span className="sr-tag">Local</span>
+            ) : isAudius ? (
+              <span className="sr-tag">Full</span>
+            ) : null}
+            {[artistLine, albumName].filter(Boolean).join(' · ') || 'Unknown Artist'}
+          </p>
+        </div>
+
+        <div className="sr-right">
+          {free && (
+            <div onClick={(e) => e.stopPropagation()} className="sr-action-slot">
+              <AddToPlaylistMenu track={track} />
+            </div>
+          )}
+          <button
+            type="button"
+            className={`card-like-btn ${liked ? 'liked' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleLike(track);
+            }}
+            title={liked ? 'Unlike' : 'Like song'}
+            aria-label={liked ? 'Unlike song' : 'Like song'}
+          >
+            {liked ? <FaHeart size={13} /> : <FaRegHeart size={13} />}
+          </button>
+          <span className="sr-dur">
+            {durMs > 0 ? formatTime(durMs / 1000) : '—'}
           </span>
         </div>
       </div>
     );
   };
+
+  const isSearching = Boolean(query.trim());
 
   const hasAnyResults = free
     ? localMatches.length > 0 || audiusTracks.length > 0 || itunesTracks.length > 0 || albums.length > 0 || ytResults.length > 0 || ytLoading
@@ -600,12 +674,14 @@ const Search = ({ onSwitchToFree }) => {
       )}
 
       {loading ? (
-        <div className="result-wrapper">
+        <div className="sr-list">
           {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="song-container skeleton-card">
-              <div className="skeleton skeleton-img" />
-              <div className="skeleton skeleton-line" />
-              <div className="skeleton skeleton-line short" />
+            <div key={i} className="sr-row sr-skeleton">
+              <div className="skeleton sr-thumb" />
+              <div className="sr-meta">
+                <div className="skeleton skeleton-line" style={{ width: '48%', marginBottom: 6 }} />
+                <div className="skeleton skeleton-line short" style={{ width: '30%', marginBottom: 0 }} />
+              </div>
             </div>
           ))}
         </div>
@@ -659,7 +735,6 @@ const Search = ({ onSwitchToFree }) => {
               <div className="search-section-head">
                 <div className="search-section-title-group">
                   <h2 className="section-label" style={{ marginBottom: 0 }}>YouTube</h2>
-                  <span className="source-pill-badge yt-pill">FULL · VIDEO</span>
                 </div>
                 {ytSearchedFor !== query.trim() && !ytLoading && (
                   <button
@@ -672,62 +747,63 @@ const Search = ({ onSwitchToFree }) => {
                 )}
               </div>
               {ytLoading ? (
-                <div className="result-wrapper">
+                <div className="sr-list">
                   {Array.from({ length: 4 }).map((_, i) => (
-                    <div key={i} className="song-container skeleton-card">
-                      <div className="skeleton skeleton-img" />
-                      <div className="skeleton skeleton-line" />
-                      <div className="skeleton skeleton-line short" />
+                    <div key={i} className="sr-row sr-skeleton">
+                      <div className="skeleton sr-thumb-wide" />
+                      <div className="sr-meta">
+                        <div className="skeleton skeleton-line" style={{ width: '62%', marginBottom: 6 }} />
+                        <div className="skeleton skeleton-line short" style={{ width: '36%', marginBottom: 0 }} />
+                      </div>
                     </div>
                   ))}
                 </div>
               ) : ytError ? (
                 <p style={{ fontSize: '0.8rem', color: '#fda4af' }}>{ytError}</p>
-              ) : ytResults.length > 0 ? (
-                <div className="result-wrapper">
-                  {ytResults.slice(0, activeTab === 'youtube' ? 10 : 8).map((item, idx) => (
-                    <div
-                      key={item.videoId}
-                      className="song-container"
-                      onClick={() =>
-                        openYouTubeFull(
-                          {
-                            id: `yt_${item.videoId}`,
-                            videoId: item.videoId,
-                            name: item.title,
-                            artists: [{ name: item.channelTitle || 'YouTube' }],
-                            album: { name: 'YouTube', images: [{ url: item.thumbnail || FALLBACK_COVER }] },
-                            duration_ms: item.durationSec ? item.durationSec * 1000 : 180000,
-                            full_duration_ms: item.durationSec ? item.durationSec * 1000 : 180000,
-                            source: 'youtube',
-                          },
-                          { candidates: ytResults, initialIndex: idx }
-                        )
-                      }
-                    >
-                      <div className="playlist-img-wrap">
-                        <img
-                          src={item.thumbnail || FALLBACK_COVER}
-                          alt={item.title}
-                          className="playlist-img"
-                          onError={(e) => {
-                            e.currentTarget.src = FALLBACK_COVER;
-                          }}
-                        />
-                        <div className="playlist-play-fab">
-                          <FaPlay size={15} style={{ marginLeft: 2 }} />
+              ) : ytResults.length > 0 ? (() => {
+                const ytSlice = ytResults.slice(0, activeTab === 'youtube' ? 10 : 8);
+                const ytTracks = ytSlice.map((it) => ({
+                  ...ytCandidateToTrack(it, query ? `Search: ${query}` : 'YouTube'),
+                  album: { name: 'YouTube', images: [{ url: it.thumbnail || FALLBACK_COVER }] },
+                }));
+                return (
+                  <div className="sr-list">
+                    {ytSlice.map((item, idx) => (
+                      <div
+                        key={item.videoId}
+                        className="sr-row"
+                        onClick={() =>
+                          playTracks(ytTracks, idx, query ? `YouTube: ${query}` : 'YouTube')
+                        }
+                      >
+                        <div className="sr-thumb-wide-wrap">
+                          <img
+                            src={item.thumbnail || FALLBACK_COVER}
+                            alt={item.title}
+                            className="sr-thumb-wide"
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.src = FALLBACK_COVER;
+                            }}
+                          />
+                          <span className="sr-thumb-play" aria-hidden="true">
+                            <FaPlay size={12} style={{ marginLeft: 2 }} />
+                          </span>
+                        </div>
+                        <div className="sr-meta">
+                          <p className="sr-title">{item.title}</p>
+                          <p className="sr-sub">{item.channelTitle}</p>
+                        </div>
+                        <div className="sr-right">
+                          <span className="sr-dur">
+                            {item.durationSec > 0 ? formatTime(item.durationSec) : <FaYoutube size={13} color="#a7a7a7" />}
+                          </span>
                         </div>
                       </div>
-                      <p className="playlist-title">{item.title}</p>
-                      <p className="playlist-subtitle">{item.channelTitle}</p>
-                      <div className="card-footer">
-                        <span className="source-pill-badge yt-pill">Full Video</span>
-                        <span>{item.durationSec > 0 ? formatTime(item.durationSec) : <FaYoutube size={13} color="#ff6b6b" />}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
+                    ))}
+                  </div>
+                );
+              })() : null}
             </section>
           )}
 
@@ -736,11 +812,10 @@ const Search = ({ onSwitchToFree }) => {
               <div className="search-section-head">
                 <div className="search-section-title-group">
                   <h2 className="section-label" style={{ marginBottom: 0 }}>Your Local Library</h2>
-                  <span className="source-pill-badge local-pill">FULL · OFFLINE</span>
                 </div>
               </div>
-              <div className="result-wrapper">
-                {localMatches.map((t, i) => renderCard(t, i, localMatches))}
+              <div className="sr-list">
+                {localMatches.map((t, i) => renderTrackRow(t, i, localMatches))}
               </div>
             </section>
           )}
@@ -754,9 +829,6 @@ const Search = ({ onSwitchToFree }) => {
                     <h2 className="section-label" style={{ marginBottom: 0 }}>
                       {query ? 'Songs' : 'Discover'}
                     </h2>
-                    {!hasYouTubeKey() && (
-                      <span className="source-pill-badge preview-pill">30s PREVIEW</span>
-                    )}
                   </div>
                   {(itunesTracks.length > 8 || query || activeMood) && activeTab === 'all' && (
                     <button
@@ -770,9 +842,15 @@ const Search = ({ onSwitchToFree }) => {
                     </button>
                   )}
                 </div>
-                <div className="result-wrapper">
-                  {visibleSongs.map((t, i) => renderCard(t, i, itunesTracks))}
-                </div>
+                {isSearching ? (
+                  <div className="sr-list">
+                    {visibleSongs.map((t, i) => renderTrackRow(t, i, itunesTracks))}
+                  </div>
+                ) : (
+                  <div className="result-wrapper">
+                    {visibleSongs.map((t, i) => renderCard(t, i, itunesTracks))}
+                  </div>
+                )}
               </section>
             );
           })()}
@@ -784,7 +862,6 @@ const Search = ({ onSwitchToFree }) => {
                 <div className="search-section-head">
                   <div className="search-section-title-group">
                     <h2 className="section-label" style={{ marginBottom: 0 }}>Albums</h2>
-                    <span className="source-pill-badge album-pill">FULL TRACKLIST</span>
                   </div>
                   {(albums.length > 6 || query || activeMood) && activeTab === 'all' && (
                     <button
@@ -814,7 +891,6 @@ const Search = ({ onSwitchToFree }) => {
                     <h2 className="section-label" style={{ marginBottom: 0 }}>
                       {query ? 'Audius' : 'Trending Full'}
                     </h2>
-                    <span className="source-pill-badge audius-pill">FULL · FREE</span>
                   </div>
                   {(audiusTracks.length > 6 || query || activeMood) && activeTab === 'all' && (
                     <button
@@ -828,9 +904,15 @@ const Search = ({ onSwitchToFree }) => {
                     </button>
                   )}
                 </div>
-                <div className="result-wrapper">
-                  {visibleAudius.map((t, i) => renderCard(t, i, audiusTracks))}
-                </div>
+                {isSearching ? (
+                  <div className="sr-list">
+                    {visibleAudius.map((t, i) => renderTrackRow(t, i, audiusTracks))}
+                  </div>
+                ) : (
+                  <div className="result-wrapper">
+                    {visibleAudius.map((t, i) => renderCard(t, i, audiusTracks))}
+                  </div>
+                )}
               </section>
             );
           })()}
@@ -843,8 +925,8 @@ const Search = ({ onSwitchToFree }) => {
               <div className="search-section-head">
                 <h2 className="section-label" style={{ marginBottom: 0 }}>Songs</h2>
               </div>
-              <div className="result-wrapper">
-                {spotifyTracks.map((t, i) => renderCard(t, i, spotifyTracks))}
+              <div className="sr-list">
+                {spotifyTracks.map((t, i) => renderTrackRow(t, i, spotifyTracks))}
               </div>
             </section>
           )}

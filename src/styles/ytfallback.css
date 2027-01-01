@@ -25,7 +25,14 @@
 }
 
 .ytf-dock.is-inline {
-  transition: opacity 0.16s ease;
+  transition:
+    opacity 0.34s cubic-bezier(0.32, 0.72, 0, 1),
+    transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.ytf-dock.is-inline.is-syncing {
+  pointer-events: none;
+  transition: none;
 }
 
 /* Keep Lyrics / Up Next / More sheets cleanly ON TOP of the video without pausing playback */
@@ -35,25 +42,25 @@ body[data-sheet-open="true"] .ytf-dock.is-inline {
 }
 
 .ytf-dock.is-inline .ytf-video-box {
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.56);
+  border-radius: var(--radius-lg);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.56);
 }
 
 @media (max-width: 720px) {
   .ytf-dock.is-inline .ytf-video-box {
-    border-radius: 20px;
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: var(--radius-lg);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow:
-      0 24px 56px rgba(0, 0, 0, 0.56),
-      inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      0 24px 58px rgba(0, 0, 0, 0.58),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
   }
 }
 
-/* Sleek minimized corner video chip aligned flush with MiniPlayer right edge */
+/* Sleek minimized corner video chip parked cleanly above full-width desktop bottom dock */
 .ytf-dock.is-mini {
-  right: 12px;
-  bottom: 92px;
+  right: 16px;
+  bottom: 88px;
   width: 224px;
   height: 126px;
   z-index: 60;
@@ -92,30 +99,109 @@ body[data-sheet-open="true"] .ytf-dock.is-inline {
 
 .ytf-video-box {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
-  background: #000;
+  background: #0a0a0a;
   overflow: hidden;
+}
+
+/* YouTube-style Ambient Mode outer halo behind fullscreen desktop & mobile video boxes */
+.ytf-ambient-halo {
+  position: absolute;
+  inset: -12px -12px -18px;
+  border-radius: 32px;
+  background-size: 150% 150%;
+  background-position: center;
+  filter: blur(42px) saturate(1.75) brightness(0.84);
+  opacity: 0.68;
+  z-index: 0;
+  pointer-events: none;
+  transition: background-image 0.45s ease, opacity 0.35s ease;
+}
+
+/* Inner blurred backdrop filling the square container behind the centered 16:9 video */
+.ytf-ambient-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #0d0d0d;
+}
+
+.ytf-ambient-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  /* Scale past any 4:3 black letterbox bars embedded inside YouTube hqdefault.jpg thumbnails */
+  transform: scale(1.48);
+  filter: blur(36px) saturate(1.75) brightness(0.82);
+  opacity: 0.96;
+  transition: opacity 0.35s ease;
+}
+
+.ytf-ambient-scrim {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(0, 0, 0, 0.04) 38%,
+    rgba(0, 0, 0, 0.28) 100%
+  );
 }
 
 .ytf-iframe-host {
   position: relative;
+  z-index: 2;
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: #000;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .ytf-iframe {
-  position: absolute;
-  top: 0;
-  left: 0;
+  position: relative;
+  z-index: 2;
   border: 0;
   display: block;
+  flex-shrink: 0;
 }
 
+/* Softly feather top/bottom edges of the centered 16:9 video straight into the Ambient Mode glow */
 .ytf-dock.is-inline .ytf-iframe {
   pointer-events: none;
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 6%,
+    #000 16%,
+    #000 84%,
+    rgba(0, 0, 0, 0.72) 94%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    rgba(0, 0, 0, 0.72) 6%,
+    #000 16%,
+    #000 84%,
+    rgba(0, 0, 0, 0.72) 94%,
+    transparent 100%
+  );
+}
+
+.ytf-dock.is-mini .ytf-video-box {
+  background: #000;
+}
+
+.ytf-dock.is-mini .ytf-iframe-host {
+  background: #000;
 }
 
 .ytf-gesture-layer {

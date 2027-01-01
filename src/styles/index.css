@@ -5,15 +5,48 @@
 }
 
 :root {
-  --bg-base: #090b10;
-  --bg-panel: rgba(16, 20, 30, 0.72);
-  --bg-card: rgba(255, 255, 255, 0.045);
-  --bg-card-hover: rgba(255, 255, 255, 0.09);
+  /* ── VibeStream Obsidian Design System Tokens ── */
+  /* Neutral charcoal surfaces (zero blue/slate cast — artwork owns the color) */
+  --bg-base: #0a0a0a;
+  --bg-surface: #121212;
+  --bg-elevated: #1c1c1c;
+  --bg-elevated-2: #262626;
+  --bg-glass: rgba(18, 18, 18, 0.84);
+
+  /* Semantic aliases for existing components */
+  --bg-panel: #121212;
+  --bg-card: transparent;
+  --bg-card-hover: #1c1c1c;
+  --line-subtle: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
   --border: rgba(255, 255, 255, 0.08);
-  --text-main: #f1f5f9;
-  --text-muted: #94a3b8;
-  --accent: #1db954;
-  --accent-soft: rgba(29, 185, 84, 0.16);
+
+  /* High-contrast neutral typography */
+  --text-primary: #ffffff;
+  --text-secondary: #a7a7a7;
+  --text-tertiary: #727272;
+  --text-main: #ffffff;
+  --text-muted: #a7a7a7;
+
+  /* Restrained functional accent (active playback, Play FAB, slider fill only) */
+  --accent: #1ed760;
+  --accent-ink: #000000;
+  --accent-soft: rgba(30, 215, 96, 0.14);
+  --danger: #ff5a5f;
+
+  /* Strict 4-step geometry scale */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --radius-full: 9999px;
+
+  /* 8pt spacing scale */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-6: 24px;
+  --sp-8: 32px;
 }
 
 html,

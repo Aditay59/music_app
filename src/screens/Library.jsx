@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaPlay, FaMusic, FaPlus, FaChevronRight, FaLink } from 'react-icons/fa';
+import { FaPlay, FaMusic, FaPlus, FaChevronRight } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, extractSpotifyError, formatTime, isDemoMode } from '../Spotify/Spotify';
 import { fetchITunesAlbumTracks, searchITunesAlbums, searchITunesTracks } from '../services/itunesApi';
 import { fetchTrendingAudius } from '../services/audiusApi';
 import {
   fetchYouTubeHomeShelves,
-  fetchYouTubePlaylistTracks,
   hasYouTubeKey,
 } from '../services/youtubeApi';
 import { dedupeTracks } from '../services/songMatcher';
@@ -78,6 +77,9 @@ const KNOWN_NORTH_ARTISTS = [
   'Dino James',
 ];
 
+const NOISY_ARTIST_RE =
+  /(#|new year|special|lyrical|full video|official video|music video|audio|status|bhojpuri|dj\s|remix|song\b|video\b|hitlist|chart|top 100|playlist|compilation)/i;
+
 function extractTrackArtistForCircle(track) {
   const title = String(track?.name || '');
   const titleLower = title.toLowerCase();
@@ -86,14 +88,20 @@ function extractTrackArtistForCircle(track) {
     if (titleLower.includes(norm)) return name;
   }
   const ch = cleanArtistName(track?.artists?.[0]?.name || '');
-  if (ch && !LABEL_CHANNEL_RE.test(ch) && ch.length <= 24) {
+  if (ch && !LABEL_CHANNEL_RE.test(ch) && !NOISY_ARTIST_RE.test(ch) && ch.length <= 22) {
     return ch;
   }
-  // Try parsing leading "Artist - Song" or "Artist | Song"
-  const parts = title.split(/\s[-|–—]\s/);
+  // Try parsing leading "Artist - Song" only when clean (no hashtags/promo text)
+  const parts = title.split(/\s[-–—]\s/);
   if (parts.length >= 2) {
     const head = parts[0].replace(/\([^)]*\)/g, '').trim();
-    if (head.length >= 2 && head.length <= 24 && !LABEL_CHANNEL_RE.test(head)) {
+    if (
+      head.length >= 2 &&
+      head.length <= 20 &&
+      !LABEL_CHANNEL_RE.test(head) &&
+      !NOISY_ARTIST_RE.test(head) &&
+      !/[|:]/.test(head)
+    ) {
       return head;
     }
   }
@@ -105,37 +113,37 @@ const MOOD_TILES = [
     label: 'Late Night',
     itunesGenre: 'R&B/Soul',
     audiusGenre: 'R&B/Soul',
-    bg: 'linear-gradient(135deg, #312e81, #0f172a)',
+    bg: 'linear-gradient(135deg, #27272a, #111113)',
   },
   {
     label: 'Bollywood',
     itunesGenre: 'Bollywood',
     audiusQuery: 'Bollywood',
-    bg: 'linear-gradient(135deg, #be123c, #4c0519)',
+    bg: 'linear-gradient(135deg, #6b1d2f, #1e0b10)',
   },
   {
     label: 'Pop Hits',
     itunesGenre: 'Pop',
     audiusGenre: 'Pop',
-    bg: 'linear-gradient(135deg, #0284c7, #1e3a8a)',
+    bg: 'linear-gradient(135deg, #1b3a4b, #0e171d)',
   },
   {
     label: 'Lo-Fi Chill',
     itunesGenre: 'Downtempo',
     audiusGenre: 'Lo-Fi',
-    bg: 'linear-gradient(135deg, #0f766e, #134e4a)',
+    bg: 'linear-gradient(135deg, #1d3b37, #0e1716)',
   },
   {
     label: 'Workout',
     itunesGenre: 'Dance',
     audiusGenre: 'Electronic',
-    bg: 'linear-gradient(135deg, #ea580c, #7c2d12)',
+    bg: 'linear-gradient(135deg, #5c2d16, #1b0f0a)',
   },
   {
     label: 'Hip-Hop',
     itunesGenre: 'Hip-Hop/Rap',
     audiusGenre: 'Hip-Hop/Rap',
-    bg: 'linear-gradient(135deg, #7e22ce, #3b0764)',
+    bg: 'linear-gradient(135deg, #3c2654, #140f1c)',
   },
 ];
 
@@ -303,7 +311,6 @@ const Library = ({ onSwitchToFree }) => {
     seeding,
     createPlaylist,
     upsertLocalPlaylist,
-    upsertYouTubePlaylist,
   } = useLocalLibrary();
 
   const [spotifyPlaylists, setSpotifyPlaylists] = useState([]);
@@ -312,10 +319,6 @@ const Library = ({ onSwitchToFree }) => {
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
-  const [showImportYt, setShowImportYt] = useState(false);
-  const [ytPlaylistUrl, setYtPlaylistUrl] = useState('');
-  const [ytImportLoading, setYtImportLoading] = useState(false);
-  const [ytImportError, setYtImportError] = useState('');
   const [trendingSongs, setTrendingSongs] = useState([]);
   const [topAlbums, setTopAlbums] = useState([]);
   const [trendingFull, setTrendingFull] = useState([]);
@@ -513,38 +516,43 @@ const Library = ({ onSwitchToFree }) => {
     const ytById = Object.fromEntries(ytShelves.map((s) => [s.id, s]));
     const catById = Object.fromEntries(regionalShelves.map((s) => [s.id, s]));
 
-    const trendingShelf = ytById['yt-trending-north'] || catById['cat-trending'];
+    const trendingShelf = ytById['yt-trending-india'] || catById['cat-trending'];
+    const bollywoodShelf = ytById['yt-bollywood-hitlist'] || catById['cat-trending'];
     const dhhShelf = catById['cat-dhh'];
     const punjabiShelf = catById['cat-punjabi'];
     const globalShelf = ytById['yt-global-hits'];
 
     if (activeChip === 'dhh') {
-      return [dhhShelf, trendingShelf, punjabiShelf].filter(Boolean);
+      return [dhhShelf, trendingShelf, bollywoodShelf].filter(Boolean);
     }
     if (activeChip === 'hindi') {
-      return [catById['cat-trending'] || trendingShelf, dhhShelf, punjabiShelf].filter(Boolean);
+      return [bollywoodShelf, trendingShelf, globalShelf].filter(Boolean);
     }
     if (activeChip === 'punjabi') {
-      return [punjabiShelf, trendingShelf, dhhShelf].filter(Boolean);
+      return [punjabiShelf, trendingShelf, bollywoodShelf].filter(Boolean);
     }
     if (activeChip === 'english' && globalShelf) {
-      return [globalShelf, trendingShelf, dhhShelf].filter(Boolean);
+      return [globalShelf, trendingShelf, bollywoodShelf].filter(Boolean);
     }
     if (extraShelves[activeChip]) {
-      return [extraShelves[activeChip], trendingShelf, dhhShelf, punjabiShelf].filter(Boolean);
+      return [extraShelves[activeChip], trendingShelf, bollywoodShelf, globalShelf].filter(Boolean);
     }
-    return [trendingShelf, dhhShelf, punjabiShelf].filter(Boolean);
+    // Put ALL 100% full-length YouTube playlistItems shelves first (play full songs even during search.list 429!)
+    return [trendingShelf, bollywoodShelf, globalShelf, dhhShelf, punjabiShelf].filter(Boolean);
   }, [useYouTubeHome, ytShelves, regionalShelves, activeChip, extraShelves]);
 
   // Featured Hero Banner powered by the lead shelf of the active filter
   const heroShelf = orderedYtShelves[0] || null;
   const heroCollage = heroShelf?.tracks?.slice(0, 4) || [];
 
-  // YouTube Music-style Quick Picks at top (up to 16 tracks = 4 slides × 4 compact rows, incl. recent)
+  // YouTube Music-style Quick Picks at top (put full-length YouTube playlistItems tracks FIRST!)
   const quickPickTracks = useMemo(() => {
     if (useYouTubeHome) {
+      const fullRecent = recentTracks.filter(
+        (t) => t.source === 'youtube' || t.source === 'local' || t.source === 'audius'
+      );
       const regAll = regionalShelves.flatMap((s) => s.tracks);
-      return dedupeTracks([...recentTracks.slice(0, 4), ...regAll.slice(0, 8), ...ytQuickPicks, ...regAll], 16);
+      return dedupeTracks([...fullRecent.slice(0, 4), ...ytQuickPicks, ...recentTracks, ...regAll], 16);
     }
     return dedupeTracks([...recentTracks, ...trendingSongs], 16);
   }, [useYouTubeHome, regionalShelves, ytQuickPicks, recentTracks, trendingSongs]);
@@ -597,32 +605,6 @@ const Library = ({ onSwitchToFree }) => {
     setShowCreate(false);
   };
 
-  const handleImportYtPlaylist = async (e) => {
-    e.preventDefault();
-    if (!ytPlaylistUrl.trim() || ytImportLoading) return;
-    setYtImportLoading(true);
-    setYtImportError('');
-    try {
-      const { playlist, tracks } = await fetchYouTubePlaylistTracks(ytPlaylistUrl, { maxItems: 50 });
-      const savedId = upsertYouTubePlaylist({
-        playlistId: playlist.id,
-        name: playlist.title,
-        description: playlist.channelTitle
-          ? `Imported from ${playlist.channelTitle}`
-          : 'Imported YouTube playlist',
-        tracks,
-        thumbnail: playlist.thumbnail,
-      });
-      setYtPlaylistUrl('');
-      setShowImportYt(false);
-      if (savedId) navigate(`/playlist/${savedId}`);
-    } catch (err) {
-      setYtImportError(err?.message || 'Could not import YouTube playlist.');
-    } finally {
-      setYtImportLoading(false);
-    }
-  };
-
   return (
     <div className="screen-container">
       <div className="screen-header">
@@ -642,28 +624,11 @@ const Library = ({ onSwitchToFree }) => {
               if (targetId) navigate(`/playlist/${targetId}`);
             }}
           />
-          {useYouTubeHome && (
-            <button
-              type="button"
-              className="compact-import-btn"
-              onClick={() => {
-                setShowImportYt((s) => !s);
-                setShowCreate(false);
-                setYtImportError('');
-              }}
-              title="Import a public YouTube or YouTube Music playlist (uses 0 search quota!)"
-            >
-              <FaLink size={11} /> Import YT Playlist
-            </button>
-          )}
           {free && (
             <button
               type="button"
               className="fav-play-all"
-              onClick={() => {
-                setShowCreate((s) => !s);
-                setShowImportYt(false);
-              }}
+              onClick={() => setShowCreate((s) => !s)}
             >
               <FaPlus size={12} /> New Playlist
             </button>
@@ -700,32 +665,6 @@ const Library = ({ onSwitchToFree }) => {
             autoFocus
           />
           <button type="submit" className="fav-play-all">Create</button>
-        </form>
-      )}
-
-      {showImportYt && useYouTubeHome && (
-        <form className="create-pl-bar" onSubmit={handleImportYtPlaylist} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
-          <div style={{ display: 'flex', gap: 8, width: '100%' }}>
-            <input
-              type="text"
-              className="search-input"
-              placeholder="Paste YouTube / YT Music playlist link or ID (up to 50 songs, 0 search quota)…"
-              value={ytPlaylistUrl}
-              onChange={(e) => {
-                setYtPlaylistUrl(e.target.value);
-                if (ytImportError) setYtImportError('');
-              }}
-              autoFocus
-            />
-            <button type="submit" className="fav-play-all" disabled={ytImportLoading}>
-              {ytImportLoading ? 'Importing…' : 'Import'}
-            </button>
-          </div>
-          {ytImportError && (
-            <span style={{ fontSize: '0.78rem', color: '#fda4af', paddingLeft: 4 }}>
-              {ytImportError}
-            </span>
-          )}
         </form>
       )}
 

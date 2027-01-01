@@ -88,29 +88,28 @@
 }
 
 .playlist-card {
-  padding: 12px;
-  border-radius: 16px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
+  padding: 10px;
+  border-radius: var(--radius-md);
+  background: transparent;
+  border: none;
   cursor: pointer;
-  transition: background 0.2s, transform 0.18s, border-color 0.2s;
+  transition: background 0.18s ease, transform 0.18s ease;
   display: flex;
   flex-direction: column;
 }
 
 .playlist-card:hover {
-  background: var(--bg-card-hover);
-  border-color: rgba(255, 255, 255, 0.16);
-  transform: translateY(-3px);
+  background: var(--bg-elevated);
 }
 
 .playlist-img-wrap {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
+  background: var(--bg-elevated);
 }
 
 .playlist-img {
@@ -273,7 +272,7 @@
 .home-lang-chip.active {
   background: #f8fafc;
   border-color: #f8fafc;
-  color: #090b10;
+  color: var(--accent-ink);
 }
 
 .home-hero-banner {
@@ -282,14 +281,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 20px;
-  padding: 24px 26px;
-  border-radius: 22px;
-  background: linear-gradient(125deg, #13222b 0%, #101722 54%, #132a22 100%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 24px 28px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(125deg, #212121 0%, #171717 58%, #16241b 100%);
+  border: 1px solid var(--line-subtle);
   overflow: hidden;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
 }
 
 .home-hero-copy {
@@ -333,7 +331,7 @@
   border: none;
   border-radius: 999px;
   background: #f8fafc;
-  color: #090b10;
+  color: var(--accent-ink);
   font-size: 0.82rem;
   font-weight: 800;
   cursor: pointer;
@@ -379,18 +377,16 @@
   flex: 0 0 162px;
   min-width: 0;
   padding: 10px;
-  border-radius: 15px;
-  background: var(--bg-card);
-  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: transparent;
+  border: none;
   cursor: pointer;
   scroll-snap-align: start;
-  transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+  transition: background 0.18s ease;
 }
 
 .music-shelf-card:hover {
-  background: var(--bg-card-hover);
-  border-color: rgba(255, 255, 255, 0.16);
-  transform: translateY(-2px);
+  background: var(--bg-elevated);
 }
 
 .music-shelf-art-wrap {
@@ -429,16 +425,15 @@
 .artist-circle-img-wrap {
   width: 104px;
   height: 104px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   overflow: hidden;
-  border: 2px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.36);
-  transition: transform 0.2s ease, border-color 0.2s ease;
+  border: none;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+  transition: transform 0.2s ease;
 }
 
 .artist-circle-card:hover .artist-circle-img-wrap {
-  transform: scale(1.05);
-  border-color: rgba(29, 185, 84, 0.65);
+  transform: scale(1.04);
 }
 
 .artist-circle-img {
@@ -461,7 +456,7 @@
 
 .genre-landscape-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -513,8 +508,8 @@
 
 .mood-tile {
   height: 76px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 16px;
+  border: none;
+  border-radius: var(--radius-md);
   padding: 14px 16px;
   display: flex;
   align-items: flex-end;
@@ -522,8 +517,8 @@
   cursor: pointer;
   text-align: left;
   overflow: hidden;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
-  transition: transform 0.16s, filter 0.16s;
+  box-shadow: none;
+  transition: transform 0.16s ease, filter 0.16s ease;
 }
 
 .mood-tile:hover {

@@ -1,21 +1,21 @@
 .miniplayer {
   position: fixed;
-  left: 104px;
-  right: 12px;
-  bottom: 12px;
-  height: 72px;
-  padding: 0 18px;
-  border-radius: 18px;
-  background: rgba(14, 18, 28, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(26px);
-  -webkit-backdrop-filter: blur(26px);
-  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  padding: 0 20px;
+  border-radius: 0;
+  background: rgba(12, 12, 12, 0.94);
+  border-top: 1px solid var(--line-subtle);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: none;
   z-index: 50;
   display: grid;
-  grid-template-columns: minmax(180px, 1fr) minmax(240px, 1.5fr) minmax(160px, 0.9fr);
+  grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.5fr) minmax(180px, 0.9fr);
   align-items: center;
-  gap: 16px;
+  gap: 20px;
 }
 
 .mini-left {
@@ -27,9 +27,9 @@
 }
 
 .mini-cover {
-  width: 48px;
-  height: 48px;
-  border-radius: 10px;
+  width: 50px;
+  height: 50px;
+  border-radius: var(--radius-sm);
   object-fit: cover;
   flex-shrink: 0;
 }
@@ -73,15 +73,15 @@
 .mini-play-btn {
   width: 34px;
   height: 34px;
-  border-radius: 50%;
+  border-radius: var(--radius-full);
   border: none;
-  background: #f8fafc;
-  color: #090b10;
+  background: var(--text-primary);
+  color: var(--accent-ink);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.14s;
+  transition: transform 0.14s ease;
 }
 
 .mini-play-btn:hover {
@@ -108,14 +108,22 @@
   appearance: none;
   flex: 1;
   height: 4px;
-  border-radius: 99px;
+  border-radius: var(--radius-full);
   background: linear-gradient(
     to right,
-    #1db954 var(--pct, 0%),
+    var(--text-primary) var(--pct, 0%),
     rgba(255, 255, 255, 0.18) var(--pct, 0%)
   );
   outline: none;
   cursor: pointer;
+}
+
+.mini-range:hover {
+  background: linear-gradient(
+    to right,
+    var(--accent) var(--pct, 0%),
+    rgba(255, 255, 255, 0.2) var(--pct, 0%)
+  );
 }
 
 .mini-range::-webkit-slider-thumb {
@@ -142,23 +150,23 @@
 .mini-icon-btn {
   border: none;
   background: transparent;
-  color: #94a3b8;
+  color: var(--text-secondary);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 5px;
-  border-radius: 8px;
-  transition: color 0.15s, background 0.15s;
+  border-radius: var(--radius-sm);
+  transition: color 0.15s ease, background 0.15s ease;
 }
 
 .mini-icon-btn:hover {
-  color: #f8fafc;
+  color: var(--text-primary);
   background: rgba(255, 255, 255, 0.08);
 }
 
 .mini-icon-btn.liked {
-  color: #1db954;
+  color: var(--accent);
 }
 
 .mini-embed-pill {

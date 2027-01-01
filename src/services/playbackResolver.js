@@ -5,7 +5,8 @@
 //   4. Unavailable state (when no appropriate authorized source exists)
 
 import { searchAudiusTracks, resolveSeekableAudiusStream } from './audiusApi';
-import { hasYouTubeKey, searchYouTubeCandidates } from './youtubeApi';
+import { discoverYouTubeVideoCandidates } from './discovery/discoveryRouter';
+import { buildCanonicalTrackKey, saveCanonicalVideo } from './discovery/canonicalVideoStore';
 import { findStrictAudiusMatch } from './songMatcher';
 
 export async function resolveBestPlaybackSource(targetTrack) {
@@ -46,8 +47,35 @@ export async function resolveBestPlaybackSource(targetTrack) {
     // Fall through cleanly to YouTube
   }
 
-  // 2. Official YouTube embedded playback (only if key configured & candidates found)
-  if (hasYouTubeKey()) {
+  // 2. If this track already came with a pre-matched YouTube candidate (e.g. 1-call album resolver!),
+  // save permanently to IndexedDB and play immediately with 0 extra search_list quota!
+  if (targetTrack.ytCandidate?.videoId) {
+    const tk = buildCanonicalTrackKey(title, artist);
+    if (tk) {
+      saveCanonicalVideo({
+        trackKey: tk,
+        videoId: targetTrack.ytCandidate.videoId,
+        title: targetTrack.ytCandidate.title || title,
+        artist,
+        channel: targetTrack.ytCandidate.channelTitle || 'YouTube',
+        duration: targetTrack.ytCandidate.durationSec || 0,
+        provider: 'youtube-playlist',
+        verificationStatus: 'verified',
+        availabilityStatus: 'embeddable',
+      }).catch(() => {});
+    }
+    return {
+      provider: 'youtube',
+      availability: 'full-embed',
+      candidates: [targetTrack.ytCandidate],
+      initialIndex: 0,
+      reason: 'Matched from album YouTube playlist (0 extra search quota).',
+    };
+  }
+
+  // 3. Centralized multi-source YouTube discovery:
+  //    Permanent IndexedDB -> in-flight dedupe -> configured order (YT Data API v3 -> SerpApi -> DataForSEO)
+  {
     const cleanTitle = title
       .replace(/[\(\[][^\)\]]*(feat\.?|ft\.?|remix|prod\.?|single|ep|deluxe|version|original motion picture)[^\)\]]*[\)\]]/gi, '')
       .replace(/\s*-\s*(single|ep)\s*$/i, '')
@@ -56,7 +84,7 @@ export async function resolveBestPlaybackSource(targetTrack) {
     const cleanArtist = artist.split(/[,&]| feat\.?| ft\.?/i)[0].trim();
 
     try {
-      let candidates = await searchYouTubeCandidates(query, {
+      let res = await discoverYouTubeVideoCandidates(query, {
         maxResults: 15,
         titleHint: cleanTitle || title,
         artistHint: cleanArtist || artist,
@@ -64,8 +92,8 @@ export async function resolveBestPlaybackSource(targetTrack) {
         durationMsHint: targetTrack.full_duration_ms || targetTrack.duration_ms || 0,
       });
       // Retry with simplified title + primary artist when featuring/edition tags caused 0 hits
-      if (!candidates.length && cleanTitle && (cleanTitle !== title || cleanArtist !== artist)) {
-        candidates = await searchYouTubeCandidates(`${cleanTitle} ${cleanArtist}`.trim(), {
+      if (!res.candidates.length && !res.quotaLimited && cleanTitle && (cleanTitle !== title || cleanArtist !== artist)) {
+        res = await discoverYouTubeVideoCandidates(`${cleanTitle} ${cleanArtist}`.trim(), {
           maxResults: 15,
           titleHint: cleanTitle,
           artistHint: cleanArtist,
@@ -73,17 +101,27 @@ export async function resolveBestPlaybackSource(targetTrack) {
           durationMsHint: targetTrack.full_duration_ms || targetTrack.duration_ms || 0,
         });
       }
-      if (candidates.length > 0) {
+      if (res.candidates.length > 0) {
         return {
           provider: 'youtube',
           availability: 'full-embed',
-          candidates,
+          discoverySource: res.source,
+          cacheHit: Boolean(res.cacheHit),
+          candidates: res.candidates.map((c) => c.raw || {
+            videoId: c.videoId,
+            title: c.title,
+            channelTitle: c.artist,
+            thumbnail: c.artworkUrl,
+            durationSec: c.durationSec,
+          }),
           initialIndex: 0,
-          reason: `Matched ${candidates.length} embeddable YouTube upload${candidates.length === 1 ? '' : 's'}.`,
+          reason: res.cacheHit
+            ? 'Matched from permanent IndexedDB canonical cache (0 quota).'
+            : `Matched via ${res.source} (${res.candidates.length} candidate${res.candidates.length === 1 ? '' : 's'}).`,
         };
       }
     } catch {
-      // Fall through cleanly to iTunes preview
+      // Fall through cleanly to honest iTunes preview
     }
   }
 

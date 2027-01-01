@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   FaArrowLeft,
@@ -13,6 +13,7 @@ import {
 } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, formatTime, isDemoMode } from '../Spotify/Spotify';
 import { fetchITunesAlbumTracks } from '../services/itunesApi';
+import { hasYouTubeKey, resolveYouTubeAlbumPlaylistMap } from '../services/youtubeApi';
 import { useLocalLibrary } from '../context/LocalLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
@@ -31,12 +32,18 @@ const AlbumDetail = () => {
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('');
   const [savedToLib, setSavedToLib] = useState(false);
+  const [matchedCount, setMatchedCount] = useState(0);
+  const albumMapPromiseRef = useRef(null);
+  const albumMapRef = useRef({});
 
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
     setLoading(true);
     setSavedToLib(false);
+    setMatchedCount(0);
+    albumMapRef.current = {};
+    albumMapPromiseRef.current = null;
 
     if (free) {
       fetchITunesAlbumTracks(id)
@@ -44,6 +51,23 @@ const AlbumDetail = () => {
           if (cancelled) return;
           setAlbum(res.album);
           setTracks(res.tracks);
+          // 1-call quota-saving album match (search.list?type=playlist -> playlistItems.list)
+          if (res.album?.name && res.tracks?.length && hasYouTubeKey()) {
+            const p = resolveYouTubeAlbumPlaylistMap(res.album.name, res.album.artist, res.tracks)
+              .then((map) => {
+                if (cancelled || !map) return {};
+                albumMapRef.current = map;
+                const keys = Object.keys(map);
+                if (!keys.length) return map;
+                setMatchedCount(keys.length);
+                setTracks((prev) =>
+                  prev.map((t) => (map[t.id] ? { ...t, ytCandidate: map[t.id] } : t))
+                );
+                return map;
+              })
+              .catch(() => ({}));
+            albumMapPromiseRef.current = p;
+          }
         })
         .catch(() => {
           if (!cancelled) {
@@ -107,13 +131,26 @@ const AlbumDetail = () => {
     );
   }, [tracks, filter]);
 
-  const handlePlay = (idx) => {
-    playTracks(filtered, idx, album?.name || 'Album');
+  const attachAlbumYtCandidates = async (list) => {
+    let map = albumMapRef.current || {};
+    if (!Object.keys(map).length && albumMapPromiseRef.current) {
+      try {
+        map = (await albumMapPromiseRef.current) || {};
+      } catch {}
+    }
+    if (!Object.keys(map).length) return list;
+    return list.map((t) => (map[t.id] ? { ...t, ytCandidate: map[t.id] } : t));
   };
 
-  const handleShufflePlay = () => {
+  const handlePlay = async (idx) => {
+    const ready = await attachAlbumYtCandidates(filtered);
+    playTracks(ready, idx, album?.name || 'Album');
+  };
+
+  const handleShufflePlay = async () => {
     if (!tracks.length) return;
-    const shuffled = [...tracks].sort(() => Math.random() - 0.5);
+    const ready = await attachAlbumYtCandidates(tracks);
+    const shuffled = [...ready].sort(() => Math.random() - 0.5);
     playTracks(shuffled, 0, album?.name || 'Album');
   };
 
@@ -191,7 +228,8 @@ const AlbumDetail = () => {
             {[
               album?.artist,
               album?.release_date?.slice(0, 4),
-              `${tracks.length || album?.trackCount || 0} songs`,
+              `${tracks.length || album?.trackCount || 0} ${(tracks.length || album?.trackCount || 0) === 1 ? 'song' : 'songs'}`,
+              matchedCount > 0 ? `${matchedCount} full ready` : '',
             ]
               .filter(Boolean)
               .join(' · ')}

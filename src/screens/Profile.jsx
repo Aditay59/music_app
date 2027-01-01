@@ -140,6 +140,7 @@ const Profile = ({ demo, onSignOut }) => {
     localStorage.removeItem('vs_home_yt_v1');
     localStorage.removeItem('vs_home_yt_v2');
     localStorage.removeItem('vs_home_yt_v3');
+    localStorage.removeItem('vs_home_yt_v4');
     localStorage.removeItem('vs_home_yt_lang_v1');
     flash('Home shelves will refresh next time you open Library.');
   };

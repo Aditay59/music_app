@@ -34,7 +34,7 @@ function clearOffsetForTrack(trackId) {
 }
 
 const LyricsPanel = ({ embedded = false }) => {
-  const { currentTrack, progress, isPlaying, seekTo } = usePlayer();
+  const { currentTrack, ytTrack, progress, isPlaying, seekTo } = usePlayer();
   const [lyrics, setLyrics] = useState({ synced: [], plain: '', instrumental: false });
   const [loading, setLoading] = useState(false);
   const [offsetSec, setOffsetSec] = useState(0);
@@ -43,7 +43,8 @@ const LyricsPanel = ({ embedded = false }) => {
   const activeLineRef = useRef(null);
   const scrollBoxRef = useRef(null);
 
-  const isPreviewTrack = currentTrack?.source === 'itunes';
+  const isFullYtActive = Boolean(ytTrack && currentTrack && ytTrack.id === currentTrack.id);
+  const isPreviewTrack = currentTrack?.source === 'itunes' && !isFullYtActive;
 
   useEffect(() => {
     if (!currentTrack?.id) return;
@@ -56,8 +57,8 @@ const LyricsPanel = ({ embedded = false }) => {
         if (cancelled) return;
         setLyrics(res);
 
-        // Full-length tracks (Spotify, Audius, Local MP3) play from 0:00 — exact sync!
-        if (currentTrack.source !== 'itunes') {
+        // Full-length tracks (YouTube, Spotify, Audius, Local MP3) play from 0:00 — exact sync!
+        if (!isPreviewTrack) {
           setOffsetSec(0);
           setSyncSource('saved');
           return;
@@ -88,7 +89,7 @@ const LyricsPanel = ({ embedded = false }) => {
     return () => {
       cancelled = true;
     };
-  }, [currentTrack?.id]);
+  }, [currentTrack?.id, isPreviewTrack]);
 
   const effectiveTime = progress + offsetSec;
   const maxOffset = Math.max(
