@@ -746,6 +746,11 @@ export const PlayerProvider = ({ children }) => {
     navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
   }, [currentTrack, isPlaying]);
 
+  const playbackPosRef = useRef({ progress: 0, duration: 0 });
+  useEffect(() => {
+    playbackPosRef.current = { progress, duration };
+  }, [progress, duration]);
+
   useEffect(() => {
     if (!('mediaSession' in navigator)) return;
     const audio = audioRef.current;
@@ -756,29 +761,58 @@ export const PlayerProvider = ({ children }) => {
     };
 
     safeSet('play', () => {
+      if (ytActiveRef.current && ytControllerRef.current) {
+        ytControllerRef.current.play?.();
+        return;
+      }
       if (audio?.src) audio.play().catch(() => {});
     });
     safeSet('pause', () => {
+      if (ytActiveRef.current && ytControllerRef.current) {
+        ytControllerRef.current.pause?.();
+        return;
+      }
       if (audio) audio.pause();
     });
     safeSet('previoustrack', () => handlePrev());
     safeSet('nexttrack', () => handleNext(false));
     safeSet('seekto', (details) => {
-      if (audio && audio.src && typeof details.seekTime === 'number') {
+      if (typeof details.seekTime !== 'number') return;
+      if (ytActiveRef.current && ytControllerRef.current) {
+        const dur = playbackPosRef.current.duration || 300;
+        const nextT = Math.max(0, Math.min(dur, details.seekTime));
+        ytControllerRef.current.seekTo?.(nextT);
+        setProgress(nextT);
+        return;
+      }
+      if (audio && audio.src) {
         audio.currentTime = Math.max(0, Math.min(audio.duration || 30, details.seekTime));
         setProgress(audio.currentTime);
       }
     });
     safeSet('seekbackward', (details) => {
+      const offset = details.seekOffset || 5;
+      if (ytActiveRef.current && ytControllerRef.current) {
+        const nextT = Math.max(0, playbackPosRef.current.progress - offset);
+        ytControllerRef.current.seekTo?.(nextT);
+        setProgress(nextT);
+        return;
+      }
       if (audio && audio.src) {
-        const offset = details.seekOffset || 5;
         audio.currentTime = Math.max(0, audio.currentTime - offset);
         setProgress(audio.currentTime);
       }
     });
     safeSet('seekforward', (details) => {
+      const offset = details.seekOffset || 5;
+      if (ytActiveRef.current && ytControllerRef.current) {
+        const dur = playbackPosRef.current.duration || 300;
+        const nextT = Math.min(dur, playbackPosRef.current.progress + offset);
+        ytControllerRef.current.seekTo?.(nextT);
+        setProgress(nextT);
+        return;
+      }
       if (audio && audio.src) {
-        const offset = details.seekOffset || 5;
         audio.currentTime = Math.min(audio.duration || 30, audio.currentTime + offset);
         setProgress(audio.currentTime);
       }

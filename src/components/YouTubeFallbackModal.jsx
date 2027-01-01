@@ -116,6 +116,7 @@ const YouTubeFallbackModal = () => {
   const ytPlayerRef = useRef(null);
   const pollTimerRef = useRef(null);
   const sizeRef = useRef({ w: 310, h: 310 });
+  const autoplayKickRef = useRef(false);
   const volumeStateRef = useRef({ volume, isMuted });
   const stateRef = useRef({ candidates: [], activeIdx: 0, blocked: new Set(), queueLen: 0 });
 
@@ -348,7 +349,11 @@ const YouTubeFallbackModal = () => {
         if (cancelled || !playerContainerRef.current) return;
 
         if (ytPlayerRef.current && typeof ytPlayerRef.current.loadVideoById === 'function') {
+          autoplayKickRef.current = true;
           ytPlayerRef.current.loadVideoById(activeCandidate.videoId);
+          try {
+            ytPlayerRef.current.playVideo?.();
+          } catch {}
           applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);
           return;
         }
@@ -389,6 +394,7 @@ const YouTubeFallbackModal = () => {
         playerContainerRef.current.appendChild(iframe);
         iframeRef.current = iframe;
 
+        autoplayKickRef.current = true;
         ytPlayerRef.current = new YT.Player(iframe, {
           events: {
             onReady: (ev) => {
@@ -415,10 +421,40 @@ const YouTubeFallbackModal = () => {
                 const dur = Number(p.getDuration?.()) || 0;
                 if (dur > 0) syncYtPlayback({ dur });
               } catch {}
+              // Actively kick off playback (browsers often ignore URL autoplay=1 on dynamically created iframes)
+              try {
+                p.playVideo?.();
+              } catch {}
+              setTimeout(() => {
+                try {
+                  const st = p.getPlayerState?.();
+                  if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
+                    if (autoplayKickRef.current) {
+                      autoplayKickRef.current = false;
+                      p.playVideo?.();
+                    }
+                    // If browser policy still blocks sound autoplay, stop spinning cleanly
+                    setTimeout(() => {
+                      try {
+                        const st2 = p.getPlayerState?.();
+                        if (st2 !== YT.PlayerState.PLAYING && st2 !== YT.PlayerState.BUFFERING) {
+                          syncYtPlayback({ playing: false, buffering: false });
+                        }
+                      } catch {}
+                    }, 900);
+                  }
+                } catch {}
+              }, 350);
             },
             onStateChange: (ev) => {
               const p = ev.target;
-              if (ev.data === YT.PlayerState.PLAYING) {
+              if (ev.data === YT.PlayerState.CUED && autoplayKickRef.current) {
+                autoplayKickRef.current = false;
+                try {
+                  p.playVideo?.();
+                } catch {}
+              } else if (ev.data === YT.PlayerState.PLAYING) {
+                autoplayKickRef.current = false;
                 autoSkipsRef.current = 0;
                 setError('');
                 applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);

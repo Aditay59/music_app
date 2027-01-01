@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FaPlay, FaMusic, FaPlus, FaChevronRight } from 'react-icons/fa';
+import { FaPlay, FaMusic, FaPlus, FaChevronRight, FaLink } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, extractSpotifyError, formatTime, isDemoMode } from '../Spotify/Spotify';
 import { fetchITunesAlbumTracks, searchITunesAlbums, searchITunesTracks } from '../services/itunesApi';
 import { fetchTrendingAudius } from '../services/audiusApi';
 import {
   fetchYouTubeHomeShelves,
+  fetchYouTubePlaylistTracks,
   hasYouTubeKey,
 } from '../services/youtubeApi';
 import { dedupeTracks } from '../services/songMatcher';
@@ -302,6 +303,7 @@ const Library = ({ onSwitchToFree }) => {
     seeding,
     createPlaylist,
     upsertLocalPlaylist,
+    upsertYouTubePlaylist,
   } = useLocalLibrary();
 
   const [spotifyPlaylists, setSpotifyPlaylists] = useState([]);
@@ -310,6 +312,10 @@ const Library = ({ onSwitchToFree }) => {
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState('');
+  const [showImportYt, setShowImportYt] = useState(false);
+  const [ytPlaylistUrl, setYtPlaylistUrl] = useState('');
+  const [ytImportLoading, setYtImportLoading] = useState(false);
+  const [ytImportError, setYtImportError] = useState('');
   const [trendingSongs, setTrendingSongs] = useState([]);
   const [topAlbums, setTopAlbums] = useState([]);
   const [trendingFull, setTrendingFull] = useState([]);
@@ -591,6 +597,32 @@ const Library = ({ onSwitchToFree }) => {
     setShowCreate(false);
   };
 
+  const handleImportYtPlaylist = async (e) => {
+    e.preventDefault();
+    if (!ytPlaylistUrl.trim() || ytImportLoading) return;
+    setYtImportLoading(true);
+    setYtImportError('');
+    try {
+      const { playlist, tracks } = await fetchYouTubePlaylistTracks(ytPlaylistUrl, { maxItems: 50 });
+      const savedId = upsertYouTubePlaylist({
+        playlistId: playlist.id,
+        name: playlist.title,
+        description: playlist.channelTitle
+          ? `Imported from ${playlist.channelTitle}`
+          : 'Imported YouTube playlist',
+        tracks,
+        thumbnail: playlist.thumbnail,
+      });
+      setYtPlaylistUrl('');
+      setShowImportYt(false);
+      if (savedId) navigate(`/playlist/${savedId}`);
+    } catch (err) {
+      setYtImportError(err?.message || 'Could not import YouTube playlist.');
+    } finally {
+      setYtImportLoading(false);
+    }
+  };
+
   return (
     <div className="screen-container">
       <div className="screen-header">
@@ -610,11 +642,28 @@ const Library = ({ onSwitchToFree }) => {
               if (targetId) navigate(`/playlist/${targetId}`);
             }}
           />
+          {useYouTubeHome && (
+            <button
+              type="button"
+              className="compact-import-btn"
+              onClick={() => {
+                setShowImportYt((s) => !s);
+                setShowCreate(false);
+                setYtImportError('');
+              }}
+              title="Import a public YouTube or YouTube Music playlist (uses 0 search quota!)"
+            >
+              <FaLink size={11} /> Import YT Playlist
+            </button>
+          )}
           {free && (
             <button
               type="button"
               className="fav-play-all"
-              onClick={() => setShowCreate((s) => !s)}
+              onClick={() => {
+                setShowCreate((s) => !s);
+                setShowImportYt(false);
+              }}
             >
               <FaPlus size={12} /> New Playlist
             </button>
@@ -651,6 +700,32 @@ const Library = ({ onSwitchToFree }) => {
             autoFocus
           />
           <button type="submit" className="fav-play-all">Create</button>
+        </form>
+      )}
+
+      {showImportYt && useYouTubeHome && (
+        <form className="create-pl-bar" onSubmit={handleImportYtPlaylist} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+          <div style={{ display: 'flex', gap: 8, width: '100%' }}>
+            <input
+              type="text"
+              className="search-input"
+              placeholder="Paste YouTube / YT Music playlist link or ID (up to 50 songs, 0 search quota)…"
+              value={ytPlaylistUrl}
+              onChange={(e) => {
+                setYtPlaylistUrl(e.target.value);
+                if (ytImportError) setYtImportError('');
+              }}
+              autoFocus
+            />
+            <button type="submit" className="fav-play-all" disabled={ytImportLoading}>
+              {ytImportLoading ? 'Importing…' : 'Import'}
+            </button>
+          </div>
+          {ytImportError && (
+            <span style={{ fontSize: '0.78rem', color: '#fda4af', paddingLeft: 4 }}>
+              {ytImportError}
+            </span>
+          )}
         </form>
       )}
 
