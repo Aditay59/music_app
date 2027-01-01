@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FaTimes, FaExpandAlt, FaRedo, FaExternalLinkAlt } from 'react-icons/fa';
-import { searchYouTubeCandidates } from '../services/youtubeApi';
+import { discoverYouTubeVideoCandidates } from '../services/discovery/discoveryRouter';
+import { buildCanonicalTrackKey, markCanonicalVideoFailed } from '../services/discovery/canonicalVideoStore';
 import { usePlayer } from '../context/PlayerContext';
 import '../styles/ytfallback.css';
 
@@ -105,6 +106,7 @@ const YouTubeFallbackModal = () => {
   const [error, setError] = useState('');
   const [broaderTried, setBroaderTried] = useState(false);
   const [slotRect, setSlotRect] = useState(null);
+  const [expandSettled, setExpandSettled] = useState(false);
   const [miniPos, setMiniPos] = useState(() => readSavedMiniPos());
   const [isDraggingMini, setIsDraggingMini] = useState(false);
   const miniDragRef = useRef({ active: false, pointerId: null, startX: 0, startY: 0, origX: 0, origY: 0, moved: false });
@@ -118,6 +120,7 @@ const YouTubeFallbackModal = () => {
   const sizeRef = useRef({ w: 310, h: 310 });
   const autoplayKickRef = useRef(false);
   const volumeStateRef = useRef({ volume, isMuted });
+  const isExpandedRef = useRef(isPlayerExpanded);
   const stateRef = useRef({ candidates: [], activeIdx: 0, blocked: new Set(), queueLen: 0 });
 
   useEffect(() => {
@@ -125,12 +128,25 @@ const YouTubeFallbackModal = () => {
   }, [volume, isMuted]);
 
   useEffect(() => {
+    isExpandedRef.current = isPlayerExpanded;
+  }, [isPlayerExpanded]);
+
+  useEffect(() => {
     stateRef.current = { candidates, activeIdx, blocked: blockedSet, queueLen: queue?.length || 0 };
   }, [candidates, activeIdx, blockedSet, queue?.length]);
 
-  const applyIframePixelSize = useCallback((w, h) => {
+  const computeIframeDims = useCallback((w, h, inlineMode = false) => {
     const rw = Math.max(120, Math.round(w));
     const rh = Math.max(80, Math.round(h));
+    if (inlineMode && rw / rh < 1.55) {
+      // Keep official 16:9 video centered & uncropped inside square slots so top/bottom show Ambient Mode
+      return { w: rw, h: Math.min(rh, Math.max(80, Math.round((rw * 9) / 16))) };
+    }
+    return { w: rw, h: rh };
+  }, []);
+
+  const applyIframePixelSize = useCallback((w, h, inlineMode = false) => {
+    const { w: rw, h: rh } = computeIframeDims(w, h, inlineMode);
     sizeRef.current = { w: rw, h: rh };
     let el = iframeRef.current;
     try {
@@ -145,14 +161,27 @@ const YouTubeFallbackModal = () => {
     try {
       ytPlayerRef.current?.setSize?.(rw, rh);
     } catch {}
-  }, []);
+  }, [computeIframeDims]);
+
+  // Keep the inline YouTube video synced with .full-player-overlay's expand animation
+  // so it never pops into its fullscreen slot before the overlay finishes sweeping open.
+  useEffect(() => {
+    if (!isPlayerExpanded || !ytTrack) {
+      setExpandSettled(false);
+      return;
+    }
+    setExpandSettled(false);
+    const delayMs = window.innerWidth <= 720 ? 120 : 210;
+    const t = setTimeout(() => setExpandSettled(true), delayMs);
+    return () => clearTimeout(t);
+  }, [isPlayerExpanded, ytTrack]);
 
   // Measure the active slot (SongCard artwork box on desktop, .mnp-art-slide-center on mobile)
   useLayoutEffect(() => {
     if (!ytTrack || !isPlayerExpanded) {
       setSlotRect(null);
       const isMob = window.innerWidth <= 720;
-      applyIframePixelSize(isMob ? 158 : 222, isMob ? 88 : 124);
+      applyIframePixelSize(isMob ? 158 : 222, isMob ? 88 : 124, false);
       return;
     }
 
@@ -190,7 +219,7 @@ const YouTubeFallbackModal = () => {
         lastKey = key;
         setSlotRect(next);
         // Inset by 2px to account for the crisp 1px glass border on .ytf-video-box
-        applyIframePixelSize(next.width - 2, next.height - 2);
+        applyIframePixelSize(next.width - 2, next.height - 2, true);
       }
     };
 
@@ -262,16 +291,27 @@ const YouTubeFallbackModal = () => {
     if (mode === 'broader' || mode === 'topic') setBroaderTried(true);
 
     try {
-      const results = await searchYouTubeCandidates(query, {
+      const res = await discoverYouTubeVideoCandidates(query, {
         maxResults: 15,
         titleHint: ytTrack.name,
         artistHint: cleanArtist,
         albumHint: ytTrack.album?.name || '',
         durationMsHint: ytTrack.full_duration_ms || ytTrack.duration_ms || 0,
+        skipCanonicalCache: mode !== 'primary',
       });
+      const results = (res.candidates || []).map(
+        (c) =>
+          c.raw || {
+            videoId: c.videoId,
+            title: c.title,
+            channelTitle: c.artist,
+            thumbnail: c.artworkUrl,
+            durationSec: c.durationSec,
+          }
+      );
       if (!results.length) {
         setCandidates([]);
-        setError('No matching embeddable uploads found.');
+        setError(res.reason || 'No matching embeddable uploads found.');
       } else {
         setCandidates(results);
       }
@@ -323,6 +363,13 @@ const YouTubeFallbackModal = () => {
       return;
     }
 
+    // Invalidate permanently cached videoId ONLY on true embed/deleted errors (100/101/150)
+    const failedCandidate = list[failedIdx];
+    if (failedCandidate?.videoId && [100, 101, 150].includes(code) && ytTrack?.name) {
+      const tk = buildCanonicalTrackKey(ytTrack.name, ytTrack.artists?.[0]?.name || '');
+      markCanonicalVideoFailed(tk, failedCandidate.videoId, `yt-error-${code}`).catch(() => {});
+    }
+
     if (autoSkipsRef.current >= MAX_AUTO_SKIPS) {
       setError(`Embed blocked (error ${code}). Try Next or Topic audio.`);
       return;
@@ -354,7 +401,7 @@ const YouTubeFallbackModal = () => {
           try {
             ytPlayerRef.current.playVideo?.();
           } catch {}
-          applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);
+          applyIframePixelSize(sizeRef.current.w, sizeRef.current.h, isExpandedRef.current);
           return;
         }
 
@@ -362,8 +409,9 @@ const YouTubeFallbackModal = () => {
         // so YouTube's embed JS never defaults to a 200x200 box in the top-left corner!
         const hostRect = playerContainerRef.current.getBoundingClientRect();
         const isMob = window.innerWidth <= 720;
-        const initW = hostRect.width >= 120 ? Math.round(hostRect.width) : isMob ? 160 : 224;
-        const initH = hostRect.height >= 80 ? Math.round(hostRect.height) : isMob ? 90 : 126;
+        const rawW = hostRect.width >= 120 ? Math.round(hostRect.width) : isMob ? 160 : 224;
+        const rawH = hostRect.height >= 80 ? Math.round(hostRect.height) : isMob ? 90 : 126;
+        const { w: initW, h: initH } = computeIframeDims(rawW, rawH, isExpandedRef.current);
         sizeRef.current = { w: initW, h: initH };
 
         playerContainerRef.current.innerHTML = '';
@@ -386,7 +434,6 @@ const YouTubeFallbackModal = () => {
         iframe.setAttribute('width', String(initW));
         iframe.setAttribute('height', String(initH));
         iframe.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
-        iframe.allowFullscreen = true;
         iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
         iframe.className = 'ytf-iframe';
         iframe.style.width = `${initW}px`;
@@ -500,6 +547,7 @@ const YouTubeFallbackModal = () => {
     activeCandidate?.videoId,
     applyIframePixelSize,
     advanceToNextPlayable,
+    computeIframeDims,
     registerYtController,
     syncYtPlayback,
     startPolling,
@@ -529,9 +577,10 @@ const YouTubeFallbackModal = () => {
         left: `${slotRect.left}px`,
         width: `${slotRect.width}px`,
         height: `${slotRect.height}px`,
-        transform:
-          'translate3d(var(--yt-swipe-x, 0px), var(--yt-swipe-y, 0px), 0) scale(var(--yt-swipe-scale, 1)) rotate(var(--yt-swipe-rot, 0deg))',
-        opacity: 'var(--yt-swipe-op, 1)',
+        transform: expandSettled
+          ? 'translate3d(var(--yt-swipe-x, 0px), var(--yt-swipe-y, 0px), 0) scale(var(--yt-swipe-scale, 1)) rotate(var(--yt-swipe-rot, 0deg))'
+          : 'translate3d(0px, 12px, 0) scale(0.96)',
+        opacity: expandSettled ? 'var(--yt-swipe-op, 1)' : 0,
       }
     : miniPos
       ? {
@@ -604,15 +653,42 @@ const YouTubeFallbackModal = () => {
     setActiveIdx((i) => (i + 1) % candidates.length);
   };
 
+  const ambientUrl =
+    activeCandidate?.thumbnail ||
+    (activeCandidate?.videoId ? `https://i.ytimg.com/vi/${activeCandidate.videoId}/hqdefault.jpg` : '') ||
+    ytTrack?.album?.images?.[0]?.url ||
+    '';
+
   return (
     <div
       ref={dockRef}
-      className={`ytf-dock ${isInline ? 'is-inline' : 'is-mini'} ${isDraggingMini ? 'is-dragging' : ''}`}
+      className={`ytf-dock ${isInline ? 'is-inline' : 'is-mini'} ${isInline && !expandSettled ? 'is-syncing' : ''} ${isDraggingMini ? 'is-dragging' : ''}`}
       style={inlineStyle}
       role="region"
       aria-label={`YouTube player for ${ytTrack.name}`}
     >
+      {/* Outer Ambient Mode glow matching the playing video (desktop & mobile fullscreen) */}
+      {isInline && ambientUrl && (
+        <div
+          className="ytf-ambient-halo"
+          style={{ backgroundImage: `url("${ambientUrl}")` }}
+          aria-hidden="true"
+        />
+      )}
+
       <div className="ytf-video-box">
+        {/* Inner blurred Ambient Mode backdrop eliminating flat black bars around 16:9 videos */}
+        {isInline && ambientUrl && (
+          <div className="ytf-ambient-bg" aria-hidden="true">
+            <img
+              src={ambientUrl}
+              alt=""
+              className="ytf-ambient-img"
+              draggable={false}
+            />
+            <div className="ytf-ambient-scrim" />
+          </div>
+        )}
         <div ref={playerContainerRef} className="ytf-iframe-host" />
 
         {/* Transparent gesture shield: tap directly on video to play/pause, swipe directly across video! */}

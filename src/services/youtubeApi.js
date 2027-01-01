@@ -1,15 +1,29 @@
-const YT_API_KEY = import.meta.env.VITE_YOUTUBE_API_KEY || '';
+import { buildCanonicalTrackKey, saveCanonicalVideo } from './discovery/canonicalVideoStore';
+
+const YT_API_KEY = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_YOUTUBE_API_KEY) || '';
 const YT_CACHE_KEY = 'vs_yt_candidates_v6';
-const YT_HOME_CACHE_KEY = 'vs_home_yt_v3';
+const YT_HOME_CACHE_KEY = 'vs_home_yt_v4';
+const YT_OFFICIAL_HOME_PLAYLISTS = [
+  { id: 'yt-trending-india', playlistId: 'PL4fGSI1pDJn4pTWyM3t61lOyZ6_4jcNOw', title: 'Trending Now', subtitle: 'Top songs right now', searchQuery: 'trending hindi punjabi songs' },
+  { id: 'yt-bollywood-hitlist', playlistId: 'RDCLAK5uy_n9Fbdw7e6ap-98_A-8JYBmPv64v-Uaq1g', title: 'Bollywood Hitlist', subtitle: 'Latest official hits', searchQuery: 'latest bollywood songs' },
+  { id: 'yt-global-hits', playlistId: 'PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i', title: 'Global Hits', subtitle: 'Popular worldwide', searchQuery: 'top global songs' },
+];
 const YT_LANG_CACHE_KEY = 'vs_home_yt_lang_v1';
 const YT_PLAYLIST_CACHE_KEY = 'vs_yt_playlist_cache_v1';
+const YT_ALBUM_MAP_CACHE_KEY = 'vs_yt_album_map_v1';
 const YT_SEARCH_BACKOFF_KEY = 'vs_yt_search_backoff_v1';
 const YT_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 30; // 30 days in localStorage (saves 100/day search_list cap!)
 const YT_CACHE_MAX_ENTRIES = 300;
 const YT_HOME_TTL_MS = 1000 * 60 * 60 * 12; // 12 hours for home trending cache
-const YT_BACKOFF_MS = 1000 * 60 * 15; // 15 min cooldown after 429/quota exhaustion
+const YT_BACKOFF_MS = 1000 * 60 * 2; // 2 min cooldown after 429/quota exhaustion
 
-function isSearchBackedOff() {
+function clearSearchBackoff() {
+  try {
+    sessionStorage.removeItem(YT_SEARCH_BACKOFF_KEY);
+  } catch {}
+}
+
+export function isSearchBackedOff() {
   try {
     const until = Number(sessionStorage.getItem(YT_SEARCH_BACKOFF_KEY) || 0);
     return until > Date.now();
@@ -239,9 +253,75 @@ function scoreCandidate(
   return score;
 }
 
+function canonicalSongCacheKey(titleHint, artistHint, fallbackQuery) {
+  const cleanTitle = cleanTrackTitleForMatch(titleHint || fallbackQuery || '');
+  const cleanArtist = norm(String(artistHint || '').split(/[,&]| feat\.?| ft\.?/i)[0]);
+  if (!cleanTitle || cleanTitle.length < 2) return '';
+  return `song:${cleanTitle}|${cleanArtist}`;
+}
+
+export function rankExternalYouTubeCandidates(
+  rawCandidates = [],
+  { titleHint = '', artistHint = '', albumHint = '', rawQuery = '', durationMsHint = 0 } = {}
+) {
+  const queryNorm = norm(rawQuery || `${titleHint} ${artistHint}`);
+  const valid = (Array.isArray(rawCandidates) ? rawCandidates : [])
+    .filter((c) => c && c.videoId)
+    .map((c) => ({
+      videoId: String(c.videoId),
+      title: decodeHtmlEntities(c.title || 'Untitled'),
+      channelTitle: decodeHtmlEntities(c.channelTitle || 'YouTube'),
+      thumbnail: c.thumbnail || `https://i.ytimg.com/vi/${c.videoId}/hqdefault.jpg`,
+      views: Number(c.views || 0),
+      durationSec: Math.max(0, Math.round(Number(c.durationSec) || 0)),
+    }));
+
+  const cleaned = valid.filter((c) => !isUnwantedNoise(c.title.toLowerCase(), queryNorm, c.durationSec));
+  const pool = cleaned.length > 0 ? cleaned : valid;
+
+  return pool
+    .map((c, idx) => ({
+      ...c,
+      score: scoreCandidate(
+        { snippet: { title: c.title, channelTitle: c.channelTitle, description: '' } },
+        {
+          titleHint,
+          artistHint,
+          albumHint,
+          rawQuery: rawQuery || `${titleHint} ${artistHint}`.trim(),
+          durationMsHint,
+          originalRank: idx,
+          total: pool.length,
+          views: c.views,
+          durationSec: c.durationSec,
+        }
+      ),
+    }))
+    .sort((a, b) => b.score - a.score);
+}
+
+async function fetchSerpApiOverflow(query, opts = {}) {
+  try {
+    const res = await fetch(`/api/yt-search-backup?q=${encodeURIComponent(query)}`);
+    if (!res.ok) return [];
+    const data = await res.json().catch(() => null);
+    if (!data?.configured || !Array.isArray(data?.candidates) || !data.candidates.length) return [];
+    return rankExternalYouTubeCandidates(data.candidates, { ...opts, rawQuery: query });
+  } catch {
+    return [];
+  }
+}
+
 export async function searchYouTubeCandidates(
   query,
-  { maxResults = 15, titleHint = '', artistHint = '', albumHint = '', durationMsHint = 0 } = {}
+  {
+    maxResults = 15,
+    titleHint = '',
+    artistHint = '',
+    albumHint = '',
+    durationMsHint = 0,
+    allowInternalBackup = true,
+  } = {}
 ) {
   const q = String(query || '').trim();
   if (!q) return [];
@@ -250,14 +330,30 @@ export async function searchYouTubeCandidates(
   }
 
   const cacheKey = `${q.toLowerCase()}|${norm(artistHint)}|${norm(albumHint)}|${Math.round(durationMsHint / 1000)}`;
+  const canonKey = canonicalSongCacheKey(titleHint, artistHint, q);
   const cache = readCache();
-  const hit = cache[cacheKey];
+  const hit = cache[cacheKey] || (canonKey ? cache[canonKey] : null);
   if (hit && Date.now() - hit.ts < YT_CACHE_TTL_MS && Array.isArray(hit.items) && hit.items.length) {
     return hit.items;
   }
 
+  const saveAndReturn = (rankedItems) => {
+    if (rankedItems.length) {
+      cache[cacheKey] = { ts: Date.now(), items: rankedItems };
+      if (canonKey && (titleHint || artistHint)) {
+        cache[canonKey] = { ts: Date.now(), items: rankedItems };
+      }
+      writeCache(cache);
+    }
+    return rankedItems;
+  };
+
   if (isSearchBackedOff()) {
-    throw new Error('YouTube daily search quota reached. Try again later or use catalog playback.');
+    if (allowInternalBackup) {
+      const overflow = await fetchSerpApiOverflow(q, { titleHint, artistHint, albumHint, durationMsHint });
+      if (overflow.length) return saveAndReturn(overflow);
+    }
+    throw new Error('429 YouTube daily search quota reached (backed off).');
   }
 
   const url = new URL('https://www.googleapis.com/youtube/v3/search');
@@ -277,9 +373,15 @@ export async function searchYouTubeCandidates(
     } catch {}
     if (res.status === 429 || /quota/i.test(msg) || /RESOURCE_EXHAUSTED/i.test(msg)) {
       tripSearchBackoff();
+      if (allowInternalBackup) {
+        const overflow = await fetchSerpApiOverflow(q, { titleHint, artistHint, albumHint, durationMsHint });
+        if (overflow.length) return saveAndReturn(overflow);
+      }
+      throw new Error(`429 ${msg}`);
     }
     throw new Error(msg);
   }
+  clearSearchBackoff();
 
   const data = await res.json();
   const rawItems = Array.isArray(data?.items) ? data.items : [];
@@ -371,9 +473,7 @@ export async function searchYouTubeCandidates(
     .sort((a, b) => b.score - a.score)
     .slice(0, 10);
 
-  cache[cacheKey] = { ts: Date.now(), items: ranked };
-  writeCache(cache);
-  return ranked;
+  return saveAndReturn(ranked);
 }
 
 function decodeHtmlEntities(str) {
@@ -449,8 +549,11 @@ export async function fetchYouTubeTrendingMusic(regionCode = 'IN', maxResults = 
 }
 
 /**
- * Loads Home YouTube trending shelves using ONLY videos.list?chart=mostPopular
- * (0 search_list quota! Conserves your 100/day search_list cap strictly for user searches & playback).
+ * Loads Home full-length YouTube shelves via OFFICIAL playlistItems.list ONLY:
+ *   - PL4fGSI1pDJn4pTWyM3t61lOyZ6_4jcNOw (Top 100 Songs India)
+ *   - RDCLAK5uy_n9Fbdw7e6ap-98_A-8JYBmPv64v-Uaq1g (Bollywood Hitlist)
+ *   - PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i (Top 100 Songs Global)
+ * Uses 0 search_list quota! Works full-length EVEN while search.list returns HTTP 429.
  * Cached 12 hours in localStorage; serves stale cache if refresh fails.
  */
 export async function fetchYouTubeHomeShelves() {
@@ -467,41 +570,31 @@ export async function fetchYouTubeHomeShelves() {
     }
   } catch {}
 
-  const [inRes, usRes] = await Promise.allSettled([
-    fetchYouTubeTrendingMusic('IN', 24),
-    fetchYouTubeTrendingMusic('US', 18),
-  ]);
+  const settled = await Promise.allSettled(
+    YT_OFFICIAL_HOME_PLAYLISTS.map((def) => fetchYouTubePlaylistTracks(def.playlistId, { maxItems: 20 }))
+  );
 
   const seenGlobal = new Set();
-  const makeShelf = (id, title, subtitle, searchQuery, items) => {
-    const out = [];
-    for (const it of items || []) {
-      if (!it?.videoId || seenGlobal.has(it.videoId)) continue;
-      seenGlobal.add(it.videoId);
-      out.push(ytCandidateToTrack(it, title));
+  const shelves = [];
+  settled.forEach((res, idx) => {
+    if (res.status !== 'fulfilled' || !res.value?.tracks?.length) return;
+    const def = YT_OFFICIAL_HOME_PLAYLISTS[idx];
+    const deduped = [];
+    for (const t of res.value.tracks) {
+      if (!t?.videoId || seenGlobal.has(t.videoId)) continue;
+      seenGlobal.add(t.videoId);
+      deduped.push(t);
     }
-    return { id, title, subtitle, searchQuery, tracks: out };
-  };
-
-  const inItems = inRes.status === 'fulfilled' ? inRes.value : [];
-  const usItems = usRes.status === 'fulfilled' ? usRes.value : [];
-
-  const shelves = [
-    makeShelf(
-      'yt-trending-north',
-      'Trending Now',
-      'Top music videos right now',
-      'trending hindi punjabi songs',
-      inItems
-    ),
-    makeShelf(
-      'yt-global-hits',
-      'Global Hits',
-      'Popular worldwide',
-      'latest pop hits official video',
-      usItems
-    ),
-  ].filter((s) => s.tracks.length >= 2);
+    if (deduped.length >= 2) {
+      shelves.push({
+        id: def.id,
+        title: def.title,
+        subtitle: def.subtitle,
+        searchQuery: def.searchQuery,
+        tracks: deduped.slice(0, 14),
+      });
+    }
+  });
 
   if (shelves.length === 0) {
     if (stale) return stale;
@@ -510,7 +603,7 @@ export async function fetchYouTubeHomeShelves() {
 
   const quickPicks = [];
   const seenQp = new Set();
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < 8; i++) {
     for (const s of shelves) {
       const t = s.tracks[i];
       if (t && !seenQp.has(t.id) && quickPicks.length < 16) {
@@ -724,4 +817,201 @@ export async function fetchYouTubePlaylistTracks(playlistIdOrUrl, { maxItems = 5
   } catch {}
 
   return result;
+}
+
+function cleanTrackTitleForMatch(str) {
+  return norm(
+    String(str || '')
+      .replace(/[\(\[][^\)\]]*(feat\.?|ft\.?|official|video|audio|lyric|lyrical|remix|single|ep|deluxe|version|hd|4k)[^\)\]]*[\)\]]/gi, '')
+      .replace(/\s*-\s*(single|ep|official.*)$/i, '')
+  );
+}
+
+/**
+ * 10x-20x quota-saving Album resolver:
+ *   - Uses just 1 single search.list?type=playlist call for the ENTIRE album (instead of 1 per song!)
+ *   - Calls playlistItems.list (1 general unit, 0 extra search_list quota!) to grab ALL videoIds
+ *   - Prefers official YouTube Music auto-generated album playlists (OLAK5uy_...)
+ *   - Caches the album map in localStorage (30 days) AND cross-seeds vs_yt_candidates_v6!
+ */
+export async function resolveYouTubeAlbumPlaylistMap(albumTitle, artistName, tracks = []) {
+  const cleanAlbum = String(albumTitle || '')
+    .replace(/\s*-\s*(single|ep)\s*$/i, '')
+    .trim();
+  const cleanArtist = String(artistName || '').split(/[,&]| feat\.?| ft\.?/i)[0].trim();
+  if (!cleanAlbum || !tracks.length || !hasYouTubeKey()) return {};
+
+  const mapKey = `${norm(cleanAlbum)}|${norm(cleanArtist)}`;
+  try {
+    const all = JSON.parse(localStorage.getItem(YT_ALBUM_MAP_CACHE_KEY) || '{}');
+    const hit = all[mapKey];
+    if (hit && Date.now() - hit.ts < YT_CACHE_TTL_MS && hit.map && Object.keys(hit.map).length > 0) {
+      return hit.map;
+    }
+  } catch {}
+
+  let items = [];
+  if (isSearchBackedOff()) {
+    try {
+      const sr = await fetch(`/api/yt-search-backup?q=${encodeURIComponent(`${cleanAlbum} ${cleanArtist} album`.trim())}`);
+      if (sr.ok) {
+        const sd = await sr.json().catch(() => null);
+        items = (sd?.playlists || []).map((p) => ({
+          id: { playlistId: p.playlistId },
+          snippet: { title: p.title, channelTitle: p.channelTitle },
+        }));
+      }
+    } catch {}
+    if (!items.length) return {};
+  } else {
+    const searchUrl = new URL('https://www.googleapis.com/youtube/v3/search');
+    searchUrl.searchParams.set('part', 'snippet');
+    searchUrl.searchParams.set('type', 'playlist');
+    searchUrl.searchParams.set('maxResults', '8');
+    searchUrl.searchParams.set('q', `${cleanAlbum} ${cleanArtist}`.trim());
+    searchUrl.searchParams.set('key', YT_API_KEY);
+
+    const res = await fetch(searchUrl.toString());
+    if (!res.ok) {
+      let msg = `YouTube playlist search failed (${res.status})`;
+      try {
+        const err = await res.json();
+        msg = err?.error?.message || msg;
+      } catch {}
+      if (res.status === 429 || /quota/i.test(msg) || /RESOURCE_EXHAUSTED/i.test(msg)) {
+        tripSearchBackoff();
+        // Automatic SerpApi playlist_results fallback on 429 (0 YT search_list quota!)
+        try {
+          const sr = await fetch(`/api/yt-search-backup?q=${encodeURIComponent(`${cleanAlbum} ${cleanArtist} album`.trim())}`);
+          if (sr.ok) {
+            const sd = await sr.json().catch(() => null);
+            items = (sd?.playlists || []).map((p) => ({
+              id: { playlistId: p.playlistId },
+              snippet: { title: p.title, channelTitle: p.channelTitle },
+            }));
+          }
+        } catch {}
+      }
+      if (!items.length) return {};
+    } else {
+      clearSearchBackoff();
+      const data = await res.json();
+      items = Array.isArray(data?.items) ? data.items : [];
+    }
+  }
+  if (!items.length) return {};
+
+  const albumNorm = norm(cleanAlbum);
+  const artistNorm = norm(cleanArtist);
+
+  const ranked = items
+    .map((it) => {
+      const pid = it?.id?.playlistId || '';
+      const pTitle = decodeHtmlEntities(it?.snippet?.title || '');
+      const pTitleNorm = norm(pTitle);
+      const chNorm = norm(decodeHtmlEntities(it?.snippet?.channelTitle || ''));
+      let score = 0;
+      if (!pid) return null;
+      if (pid.startsWith('OLAK5uy_')) score += 45; // Official YouTube Music album release!
+      if (pTitleNorm === albumNorm) score += 25;
+      else if (albumNorm && pTitleNorm.includes(albumNorm)) score += 16;
+      if (artistNorm && (chNorm.includes(artistNorm) || pTitleNorm.includes(artistNorm))) score += 18;
+      if (/\balbum\b|\bfull album\b/i.test(pTitle)) score += 6;
+      if (/\bremix\b|\bcover\b|\bkaraoke\b|\blofi\b/i.test(pTitle) && !/\bremix|lofi\b/i.test(cleanAlbum)) {
+        score -= 30;
+      }
+      return { pid, score };
+    })
+    .filter((x) => x && x.score >= 16)
+    .sort((a, b) => b.score - a.score);
+
+  if (!ranked.length) return {};
+
+  let ytPlaylistTracks = [];
+  try {
+    const fetched = await fetchYouTubePlaylistTracks(ranked[0].pid, { maxItems: 50 });
+    ytPlaylistTracks = fetched?.tracks || [];
+  } catch {
+    return {};
+  }
+  if (!ytPlaylistTracks.length) return {};
+
+  const matchedMap = {};
+  const songCache = readCache();
+  let cacheUpdated = false;
+
+  for (const t of tracks) {
+    if (!t?.id || !t?.name) continue;
+    const tNorm = cleanTrackTitleForMatch(t.name);
+    if (!tNorm) continue;
+
+    let best = null;
+    let bestScore = 0;
+    for (const yt of ytPlaylistTracks) {
+      const yNorm = cleanTrackTitleForMatch(yt.name);
+      if (!yNorm) continue;
+      let sc = 0;
+      if (yNorm === tNorm) sc = 100;
+      else if (yNorm.includes(tNorm) || tNorm.includes(yNorm)) sc = 78;
+      else {
+        const toks = tNorm.split(' ').filter((w) => w.length >= 2);
+        if (toks.length) {
+          const hits = toks.filter((tok) => yNorm.includes(tok)).length;
+          sc = Math.round((hits / toks.length) * 65);
+        }
+      }
+      if (sc > bestScore) {
+        bestScore = sc;
+        best = yt;
+      }
+    }
+
+    if (best && bestScore >= 60 && best.videoId) {
+      const candidate = {
+        videoId: best.videoId,
+        title: best.name,
+        channelTitle: best.artists?.[0]?.name || 'YouTube',
+        thumbnail: best.album?.images?.[0]?.url || '',
+        durationSec: Math.round((best.full_duration_ms || best.duration_ms || 0) / 1000),
+      };
+      matchedMap[t.id] = candidate;
+
+      // Persist permanently into IndexedDB canonical store (never expires at 30 days!)
+      const tArtist = t.artists?.[0]?.name || cleanArtist;
+      const tk = buildCanonicalTrackKey(t.name, tArtist);
+      if (tk) {
+        saveCanonicalVideo({
+          trackKey: tk,
+          videoId: candidate.videoId,
+          title: candidate.title,
+          artist: tArtist,
+          channel: candidate.channelTitle || 'YouTube',
+          duration: candidate.durationSec || 0,
+          provider: 'youtube-playlist',
+          verificationStatus: 'verified',
+          availabilityStatus: 'embeddable',
+        }).catch(() => {});
+      }
+
+      // Also cross-seed vs_yt_candidates_v6 so replays from Search / Quick Picks cost 0 quota!
+      const ck = `${String(t.name + ' ' + tArtist).trim().toLowerCase()}|${norm(tArtist)}|${norm(cleanAlbum)}|${Math.round((t.full_duration_ms || t.duration_ms || 0) / 1000)}`;
+      songCache[ck] = { ts: Date.now(), items: [candidate] };
+      cacheUpdated = true;
+    }
+  }
+
+  if (cacheUpdated) writeCache(songCache);
+
+  if (Object.keys(matchedMap).length > 0) {
+    try {
+      const all = JSON.parse(localStorage.getItem(YT_ALBUM_MAP_CACHE_KEY) || '{}');
+      all[mapKey] = { ts: Date.now(), playlistId: ranked[0].pid, map: matchedMap };
+      const entries = Object.entries(all)
+        .sort((a, b) => (b[1]?.ts || 0) - (a[1]?.ts || 0))
+        .slice(0, 120);
+      localStorage.setItem(YT_ALBUM_MAP_CACHE_KEY, JSON.stringify(Object.fromEntries(entries)));
+    } catch {}
+  }
+
+  return matchedMap;
 }

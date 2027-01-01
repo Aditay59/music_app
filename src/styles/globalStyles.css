@@ -1,10 +1,10 @@
 .screen-container {
   width: 100%;
   min-height: 100%;
-  padding: 28px 32px 40px;
+  padding: 28px 32px 48px;
   display: flex;
   flex-direction: column;
-  gap: 22px;
+  gap: 28px;
   overflow-y: auto;
   height: 100%;
 }
@@ -17,23 +17,25 @@
 }
 
 .screen-title {
-  font-size: clamp(1.75rem, 3vw, 2.35rem);
-  font-weight: 800;
+  font-size: clamp(1.65rem, 3vw, 2.25rem);
+  font-weight: 700;
   letter-spacing: -0.03em;
-  color: var(--text-main);
+  color: var(--text-primary);
+  line-height: 1.1;
 }
 
 .screen-subtitle {
   margin-top: 4px;
-  font-size: 0.9rem;
-  color: var(--text-muted);
+  font-size: 0.86rem;
+  font-weight: 400;
+  color: var(--text-secondary);
 }
 
 .section-label {
-  font-size: 1.05rem;
+  font-size: 1.125rem;
   font-weight: 700;
-  letter-spacing: -0.015em;
-  color: var(--text-main);
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
   margin-bottom: 12px;
 }
 
@@ -238,7 +240,7 @@
   right: 0;
   bottom: calc(100% + 8px);
   width: 210px;
-  background: rgba(14, 18, 28, 0.96);
+  background: rgba(24, 24, 24, 0.96);
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 12px;
   padding: 10px;

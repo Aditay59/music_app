@@ -18,6 +18,48 @@
   status = 200
   force = true
 
+# Shared canonical videoId cache & global SerpApi usage counter (Netlify Blobs)
+[[redirects]]
+  from = "/api/video-cache"
+  to = "/.netlify/functions/video-cache"
+  status = 200
+  force = true
+
+# Optional SerpApi 429 overflow backup (only activates when SERPAPI_API_KEY env var is set in Netlify)
+[[redirects]]
+  from = "/api/yt-search-backup"
+  to = "/.netlify/functions/yt-search-backup"
+  status = 200
+  force = true
+
+# Optional Serper.dev Google Videos overflow backup (2,500 free, no CC — SERPER_API_KEY)
+[[redirects]]
+  from = "/api/serper-search"
+  to = "/.netlify/functions/serper-search"
+  status = 200
+  force = true
+
+# Optional Tavily Search overflow backup (1,000+/mo free, no CC — TAVILY_API_KEY)
+[[redirects]]
+  from = "/api/tavily-search"
+  to = "/.netlify/functions/tavily-search"
+  status = 200
+  force = true
+
+# Optional Brave Search Video API overflow backup (1,000/mo free credit — BRAVE_SEARCH_API_KEY)
+[[redirects]]
+  from = "/api/brave-search"
+  to = "/.netlify/functions/brave-search"
+  status = 200
+  force = true
+
+# Optional DataForSEO YouTube SERP backup (only activates when DATAFORSEO_LOGIN/PASSWORD are set in Netlify)
+[[redirects]]
+  from = "/api/dataforseo-search"
+  to = "/.netlify/functions/dataforseo-search"
+  status = 200
+  force = true
+
 # SPA fallback so refreshing /playlist/:id, /search, /favourites, or /profile works cleanly
 [[redirects]]
   from = "/*"

@@ -30,3 +30,10 @@ ReactDOM.createRoot(document.getElementById('root')).render(
     <App />
   </React.StrictMode>
 );
+
+// Smoothly dismiss frame-0 HTML splash screen once React has mounted
+requestAnimationFrame(() => {
+  requestAnimationFrame(() => {
+    window.__vsHideSplash?.();
+  });
+});

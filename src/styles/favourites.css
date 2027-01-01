@@ -1,24 +1,25 @@
 .fav-hero {
   display: flex;
   align-items: center;
-  gap: 20px;
-  padding: 20px;
-  border-radius: 20px;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.28), rgba(29, 185, 84, 0.14));
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  gap: 22px;
+  padding: 22px 24px;
+  border-radius: var(--radius-lg);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(18, 18, 18, 0) 100%);
+  border: none;
 }
 
 .fav-hero-icon {
-  width: 82px;
-  height: 82px;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #4f46e5, #1db954);
-  color: #fff;
+  width: 84px;
+  height: 84px;
+  border-radius: var(--radius-md);
+  background: linear-gradient(135deg, #2b2b2b, #141414);
+  border: 1px solid var(--line-subtle);
+  color: var(--accent);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 14px 36px rgba(79, 70, 229, 0.35);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
 }
 
 .fav-hero-meta {
@@ -36,20 +37,20 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 22px;
-  border-radius: 999px;
+  padding: 10px 20px;
+  border-radius: var(--radius-full);
   border: none;
-  background: var(--accent);
-  color: #07100a;
+  background: var(--text-primary);
+  color: var(--accent-ink);
   font-weight: 700;
-  font-size: 0.9rem;
+  font-size: 0.86rem;
   cursor: pointer;
-  transition: transform 0.14s, filter 0.14s;
+  transition: transform 0.14s ease, opacity 0.14s ease;
 }
 
 .fav-play-all:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.08);
+  transform: scale(1.02);
+  opacity: 0.92;
 }
 
 .fav-filter {
@@ -78,12 +79,12 @@
 }
 
 .track-table-head {
-  font-size: 0.72rem;
-  font-weight: 700;
+  font-size: 0.7rem;
+  font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #64748b;
-  border-bottom: 1px solid var(--border);
+  color: var(--text-tertiary);
+  border-bottom: 1px solid var(--line-subtle);
   border-radius: 0;
   padding-bottom: 10px;
   margin-bottom: 4px;
@@ -91,20 +92,21 @@
 
 .track-row {
   cursor: pointer;
-  transition: background 0.15s;
+  border-radius: var(--radius-sm);
+  transition: background 0.14s ease;
 }
 
 .track-row:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--bg-elevated);
 }
 
 .track-row.active {
-  background: rgba(29, 185, 84, 0.14);
+  background: var(--accent-soft);
 }
 
 .track-row.active .track-row-title,
 .track-row.active .track-idx {
-  color: #1db954;
+  color: var(--accent);
 }
 
 .track-idx {

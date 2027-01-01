@@ -216,7 +216,9 @@ export function normalizeTrack(item) {
   if (!t || !t.id) return null;
   return {
     id: t.id,
+    videoId: t.videoId || null,
     youtubeId: t.youtubeId || null,
+    ytCandidate: t.ytCandidate || null,
     name: t.name || 'Unknown Track',
     artists: t.artists || t.album?.artists || [],
     album: {

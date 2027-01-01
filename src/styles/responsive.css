@@ -72,9 +72,11 @@
   }
 
   .content-area > .screen-container {
-    border-radius: 18px;
-    padding: 18px 14px 28px;
-    gap: 16px;
+    border-radius: var(--radius-lg);
+    padding: 18px 16px 28px;
+    gap: 20px;
+    background: var(--bg-base);
+    border: none;
   }
 
   .screen-title {
@@ -101,20 +103,20 @@
   .library-body,
   .result-wrapper {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 11px;
+    gap: 12px;
   }
 
   .playlist-card,
   .song-container {
-    padding: 10px;
-    border-radius: 14px;
+    padding: 8px;
+    border-radius: var(--radius-md);
   }
 
   .quick-picks-grid {
     grid-template-columns: 1fr;
   }
 
-  /* Native app-style bottom navigation bar flush against the physical bottom edge */
+  /* Native Apple/Spotify-style Obsidian bottom tab bar */
   .sidebar-container {
     order: 3;
     position: relative;
@@ -127,8 +129,8 @@
     flex-direction: row;
     align-items: center;
     justify-content: space-around;
-    background: rgba(10, 13, 21, 0.96);
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(12, 12, 12, 0.94);
+    border-top: 1px solid var(--line-subtle);
     backdrop-filter: blur(22px);
     -webkit-backdrop-filter: blur(22px);
   }
