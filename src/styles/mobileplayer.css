@@ -144,7 +144,7 @@
 }
 
 .mnp-art-track.settling {
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .mnp-art-track.dragging,
@@ -161,7 +161,7 @@
 }
 
 .mnp-art-track.settling .mnp-art-slide {
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.26s ease;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
 }
 
 .mnp-art-track.idle .mnp-art-slide {
@@ -547,9 +547,18 @@
 .mnp-vol-slider {
   flex: 1;
   min-width: 0;
-  height: 5px;
-  accent-color: #1db954;
+  height: 28px;
+  background: transparent;
+  accent-color: #1ed760;
+  touch-action: none;
   cursor: pointer;
+}
+
+.mnp-vol-hw-note {
+  flex: 1;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(226, 232, 240, 0.8);
 }
 
 .mnp-vol-pct {

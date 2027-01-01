@@ -27,7 +27,12 @@
 .ytf-dock.is-inline {
   transition:
     opacity 0.34s cubic-bezier(0.32, 0.72, 0, 1),
-    transform 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 1:1 zero-lag finger tracking while swiping directly across the video */
+body[data-yt-swiping="true"] .ytf-dock.is-inline {
+  transition: none !important;
 }
 
 .ytf-dock.is-inline.is-syncing {

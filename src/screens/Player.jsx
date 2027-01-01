@@ -35,17 +35,6 @@ import '../styles/globalStyles.css';
 import '../styles/player.css';
 import '../styles/mobileplayer.css';
 
-function supportsSoftwareVolume() {
-  if (typeof Audio === 'undefined') return true;
-  try {
-    const test = new Audio();
-    test.volume = 0.5;
-    return Math.abs(test.volume - 0.5) < 0.05;
-  } catch {
-    return false;
-  }
-}
-
 function useIsMobile(breakpoint = 720) {
   const [isMobile, setIsMobile] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth <= breakpoint : false
@@ -104,12 +93,15 @@ const Player = () => {
     };
   }, [sheet]);
   const [showVolume, setShowVolume] = useState(false);
-  const [canSetVolume] = useState(() => supportsSoftwareVolume());
   const volumeWrapRef = useRef(null);
   const artStageRef = useRef(null);
+  const mnpRootRef = useRef(null);
+  const mnpPullRef = useRef({ active: false, x: 0, y: 0, t: 0, locked: false, isDown: false, dy: 0 });
+  const sheetRef = useRef(null);
+  const sheetPullRef = useRef({ active: false, x: 0, y: 0, t: 0, locked: false, isDown: false, dy: 0, fromHandle: false, scrollEl: null });
   const [artDragX, setArtDragX] = useState(0);
   const [artPhase, setArtPhase] = useState('idle'); // 'idle' | 'dragging' | 'settling' | 'snap-reset'
-  const artTouchRef = useRef({ x: 0, y: 0, moved: false, locked: false, isHorizontal: false, span: 300 });
+  const artTouchRef = useRef({ x: 0, y: 0, t: 0, lastDx: 0, moved: false, locked: false, isHorizontal: false, span: 300 });
   const artCommitTimerRef = useRef(null);
   const swipeCommittedRef = useRef(false);
   const lastTrackMetaRef = useRef({ id: currentTrack?.id || null, idx: currentIndex, cover: currentTrack?.album?.images?.[0]?.url || FALLBACK_COVER });
@@ -173,7 +165,16 @@ const Player = () => {
     const t = e.touches?.[0];
     if (!t) return;
     const span = getSlideSpan();
-    artTouchRef.current = { x: t.clientX, y: t.clientY, moved: false, locked: false, isHorizontal: false, span };
+    artTouchRef.current = {
+      x: t.clientX,
+      y: t.clientY,
+      t: Date.now(),
+      lastDx: 0,
+      moved: false,
+      locked: false,
+      isHorizontal: false,
+      span,
+    };
   };
 
   const setYtSwipeVars = (dx = 0, span = 324) => {
@@ -188,7 +189,13 @@ const Player = () => {
   };
 
   useEffect(() => {
-    if (!ytTrack) setYtSwipeVars(0);
+    if (!ytTrack) {
+      setYtSwipeVars(0);
+      delete document.body.dataset.ytSwiping;
+    }
+    return () => {
+      delete document.body.dataset.ytSwiping;
+    };
   }, [ytTrack, currentTrack?.id]);
 
   // Listen to gestures captured directly over the live YouTube video shield!
@@ -201,6 +208,8 @@ const Player = () => {
         artTouchRef.current = {
           x: d.clientX,
           y: d.clientY,
+          t: Date.now(),
+          lastDx: 0,
           moved: false,
           locked: false,
           isHorizontal: false,
@@ -210,32 +219,38 @@ const Player = () => {
         if (artPhase === 'settling') return;
         const dx = d.clientX - artTouchRef.current.x;
         const dy = d.clientY - artTouchRef.current.y;
-        if (!artTouchRef.current.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+        if (!artTouchRef.current.locked && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
           artTouchRef.current.locked = true;
           artTouchRef.current.isHorizontal = Math.abs(dx) > Math.abs(dy);
         }
         if (artTouchRef.current.isHorizontal) {
           artTouchRef.current.moved = true;
+          document.body.dataset.ytSwiping = 'true';
           setArtPhase('dragging');
           const limit = artTouchRef.current.span || 324;
           const clamped = Math.max(-limit, Math.min(limit, dx * (hasAdjacent ? 1 : 0.28)));
+          artTouchRef.current.lastDx = clamped;
           setArtDragX(clamped);
           setYtSwipeVars(clamped, limit);
         }
       } else if (d.type === 'end') {
+        delete document.body.dataset.ytSwiping;
         if (!artTouchRef.current.moved) {
           setArtPhase('idle');
           setYtSwipeVars(0);
           return;
         }
-        const dx = artDragX;
-        const threshold = Math.max(54, (artTouchRef.current.span || 300) * 0.22);
+        const dx = artTouchRef.current.lastDx;
+        const elapsed = Date.now() - (artTouchRef.current.t || 0);
+        const span = artTouchRef.current.span || 300;
+        const threshold = Math.max(46, span * 0.2);
+        const isFlick = elapsed < 260 && Math.abs(dx) >= 32;
         if (artTouchRef.current.isHorizontal && hasAdjacent) {
-          if (dx <= -threshold && nextTrack) {
+          if ((dx <= -threshold || (isFlick && dx < 0)) && nextTrack) {
             commitSwipe(-1);
             return;
           }
-          if (dx >= threshold && prevTrack) {
+          if ((dx >= threshold || (isFlick && dx > 0)) && prevTrack) {
             commitSwipe(1);
             return;
           }
@@ -244,7 +259,7 @@ const Player = () => {
         setArtDragX(0);
         setYtSwipeVars(0);
         if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
-        artCommitTimerRef.current = setTimeout(() => setArtPhase('idle'), 240);
+        artCommitTimerRef.current = setTimeout(() => setArtPhase('idle'), 190);
       }
     };
     window.addEventListener('vs-yt-swipe', onYtSwipe);
@@ -257,17 +272,19 @@ const Player = () => {
     if (!t) return;
     const dx = t.clientX - artTouchRef.current.x;
     const dy = t.clientY - artTouchRef.current.y;
-    if (!artTouchRef.current.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+    if (!artTouchRef.current.locked && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
       artTouchRef.current.locked = true;
       artTouchRef.current.isHorizontal = Math.abs(dx) > Math.abs(dy);
     }
     if (artTouchRef.current.isHorizontal) {
       artTouchRef.current.moved = true;
+      if (ytTrack) document.body.dataset.ytSwiping = 'true';
       setArtPhase('dragging');
       const limit = artTouchRef.current.span;
       // Gentle rubber-band resistance if there's only 1 track in queue
       const factor = hasAdjacent ? 1 : 0.28;
       const clamped = Math.max(-limit, Math.min(limit, dx * factor));
+      artTouchRef.current.lastDx = clamped;
       setArtDragX(clamped);
       if (ytTrack) setYtSwipeVars(clamped, limit);
     }
@@ -275,10 +292,12 @@ const Player = () => {
 
   const commitSwipe = (dir) => {
     const span = artTouchRef.current.span || getSlideSpan();
+    delete document.body.dataset.ytSwiping;
     setArtPhase('settling');
     setArtDragX(dir * span);
     if (ytTrack) setYtSwipeVars(dir * span, span);
     if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
+    // Crisp 130ms fly-out so audio & next card start switching right away (no sluggish 260ms wait!)
     artCommitTimerRef.current = setTimeout(() => {
       swipeCommittedRef.current = true;
       setYtSwipeVars(0);
@@ -289,29 +308,34 @@ const Player = () => {
       }
       setArtPhase('snap-reset');
       setArtDragX(0);
+      artTouchRef.current.lastDx = 0;
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           setArtPhase('idle');
         });
       });
-    }, 260);
+    }, 130);
   };
 
   const handleArtTouchEnd = () => {
+    delete document.body.dataset.ytSwiping;
     // Pure tap (no horizontal drag): never enter 'settling' so onClick toggles play/pause reliably!
     if (!artTouchRef.current.moved) {
       setArtPhase('idle');
       setYtSwipeVars(0);
       return;
     }
-    const dx = artDragX;
-    const threshold = Math.max(54, (artTouchRef.current.span || 300) * 0.22);
+    const dx = artTouchRef.current.lastDx;
+    const elapsed = Date.now() - (artTouchRef.current.t || 0);
+    const span = artTouchRef.current.span || 300;
+    const threshold = Math.max(46, span * 0.2);
+    const isFlick = elapsed < 260 && Math.abs(dx) >= 32;
     if (artTouchRef.current.isHorizontal && hasAdjacent) {
-      if (dx <= -threshold && nextTrack) {
+      if ((dx <= -threshold || (isFlick && dx < 0)) && nextTrack) {
         commitSwipe(-1);
         return;
       }
-      if (dx >= threshold && prevTrack) {
+      if ((dx >= threshold || (isFlick && dx > 0)) && prevTrack) {
         commitSwipe(1);
         return;
       }
@@ -322,7 +346,7 @@ const Player = () => {
     if (artCommitTimerRef.current) clearTimeout(artCommitTimerRef.current);
     artCommitTimerRef.current = setTimeout(() => {
       setArtPhase('idle');
-    }, 240);
+    }, 190);
   };
 
   const handleArtClick = () => {
@@ -408,6 +432,125 @@ const Player = () => {
     );
   }
 
+  const setMnpPullY = (dy = 0, animate = false) => {
+    const el = mnpRootRef.current;
+    const root = document.documentElement.style;
+    root.setProperty('--mnp-pull-y', `${dy}px`);
+    if (dy > 0) document.body.dataset.ytSwiping = 'true';
+    else delete document.body.dataset.ytSwiping;
+    if (el) {
+      el.style.transition = animate ? 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+      el.style.transform = dy > 0 ? `translate3d(0, ${dy}px, 0)` : '';
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      document.documentElement.style.setProperty('--mnp-pull-y', '0px');
+      delete document.body.dataset.ytSwiping;
+    };
+  }, []);
+
+  const handleMnpTouchStart = (e) => {
+    if (sheet || e.target.closest('input[type="range"], .mnp-volume-popover')) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    mnpPullRef.current = { active: true, x: t.clientX, y: t.clientY, t: Date.now(), locked: false, isDown: false, dy: 0 };
+  };
+
+  const handleMnpTouchMove = (e) => {
+    const st = mnpPullRef.current;
+    if (!st.active || sheet) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (!st.locked && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+      st.locked = true;
+      st.isDown = dy > 0 && dy > Math.abs(dx) * 1.15;
+    }
+    if (st.isDown) {
+      st.dy = Math.max(0, dy);
+      setMnpPullY(st.dy, false);
+    }
+  };
+
+  const handleMnpTouchEnd = () => {
+    const st = mnpPullRef.current;
+    if (!st.active) return;
+    st.active = false;
+    if (!st.isDown) return;
+    const elapsed = Date.now() - st.t;
+    const isFlick = elapsed < 260 && st.dy >= 58;
+    if (st.dy >= 96 || isFlick) {
+      setMnpPullY(0, false);
+      closeFullPlayer();
+    } else {
+      setMnpPullY(0, true);
+      setTimeout(() => {
+        if (mnpRootRef.current) mnpRootRef.current.style.transition = '';
+      }, 240);
+    }
+  };
+
+  const handleSheetTouchStart = (e) => {
+    e.stopPropagation();
+    const t = e.touches?.[0];
+    if (!t) return;
+    const fromHandle = Boolean(e.target.closest('.mnp-sheet-handle, .mnp-sheet-header'));
+    const scrollEl = e.target.closest('.lyrics-scroll, .queue-list') || sheetRef.current;
+    sheetPullRef.current = {
+      active: true,
+      x: t.clientX,
+      y: t.clientY,
+      t: Date.now(),
+      locked: false,
+      isDown: false,
+      dy: 0,
+      fromHandle,
+      scrollEl,
+    };
+  };
+
+  const handleSheetTouchMove = (e) => {
+    e.stopPropagation();
+    const st = sheetPullRef.current;
+    if (!st.active) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    const atTop = st.fromHandle || !st.scrollEl || st.scrollEl.scrollTop <= 0;
+    if (!st.locked && (Math.abs(dx) > 7 || Math.abs(dy) > 7)) {
+      st.locked = true;
+      st.isDown = atTop && dy > 0 && dy > Math.abs(dx) * 1.1;
+    }
+    if (st.isDown && sheetRef.current) {
+      st.dy = Math.max(0, dy);
+      sheetRef.current.style.transition = 'none';
+      sheetRef.current.style.transform = `translate3d(0, ${st.dy}px, 0)`;
+    }
+  };
+
+  const handleSheetTouchEnd = (e) => {
+    e.stopPropagation();
+    const st = sheetPullRef.current;
+    if (!st.active) return;
+    st.active = false;
+    const el = sheetRef.current;
+    if (!st.isDown || !el) return;
+    const elapsed = Date.now() - st.t;
+    const isFlick = elapsed < 260 && st.dy >= 48;
+    if (st.dy >= 85 || isFlick) {
+      el.style.transition = 'transform 0.18s ease-out';
+      el.style.transform = 'translate3d(0, 100%, 0)';
+      setTimeout(() => setSheet(null), 160);
+    } else {
+      el.style.transition = 'transform 0.2s cubic-bezier(0.22, 1, 0.36, 1)';
+      el.style.transform = 'translate3d(0, 0, 0)';
+    }
+  };
+
   // ── Native Apple Music / Spotify Mobile Now Playing Experience ──
   if (isMobile && currentTrack) {
     const cover = currentTrack.album?.images?.[0]?.url || FALLBACK_COVER;
@@ -423,7 +566,14 @@ const Player = () => {
           : null;
 
     return (
-      <div className="screen-container mobile-now-playing">
+      <div
+        ref={mnpRootRef}
+        className="screen-container mobile-now-playing"
+        onTouchStart={handleMnpTouchStart}
+        onTouchMove={handleMnpTouchMove}
+        onTouchEnd={handleMnpTouchEnd}
+        onTouchCancel={handleMnpTouchEnd}
+      >
         {/* Blurred Album Art Ambient Backdrop */}
         <div
           className="mnp-backdrop"
@@ -770,7 +920,7 @@ const Player = () => {
 
         {/* Bottom Sheet Bar: Lyrics · Up Next · More · Volume/Mute */}
         <div className="mnp-bottom-bar" ref={volumeWrapRef}>
-          {canSetVolume && showVolume && (
+          {showVolume && (
             <div className="mnp-volume-popover" role="dialog" aria-label="Volume control">
               <button
                 type="button"
@@ -780,17 +930,28 @@ const Player = () => {
               >
                 {isMuted || volume === 0 ? <IoMdVolumeOff size={18} /> : <IoMdVolumeHigh size={18} />}
               </button>
-              <input
-                type="range"
-                className="mnp-vol-slider"
-                min={0}
-                max={1}
-                step={0.02}
-                value={isMuted ? 0 : volume}
-                onChange={(e) => setVolume(Number(e.target.value))}
-                aria-label="Volume"
-              />
-              <span className="mnp-vol-pct">{Math.round((isMuted ? 0 : volume) * 100)}%</span>
+              {ytTrack ? (
+                <span className="mnp-vol-hw-note">
+                  {isMuted || volume === 0
+                    ? 'Muted — tap speaker to unmute'
+                    : 'Use phone buttons for YouTube volume'}
+                </span>
+              ) : (
+                <>
+                  <input
+                    type="range"
+                    className="mnp-vol-slider"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={isMuted ? 0 : volume}
+                    onInput={(e) => setVolume(Number(e.target.value))}
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    aria-label="Volume"
+                  />
+                  <span className="mnp-vol-pct">{Math.round((isMuted ? 0 : volume) * 100)}%</span>
+                </>
+              )}
             </div>
           )}
 
@@ -826,14 +987,13 @@ const Player = () => {
           </button>
           <button
             type="button"
-            className={`mnp-tab-btn ${(canSetVolume ? showVolume : isMuted || volume === 0) ? 'active' : ''}`}
+            className={`mnp-tab-btn ${(showVolume || isMuted || volume === 0) ? 'active' : ''}`}
             onClick={() => {
-              // On iOS Safari/PWA, audio.volume is locked by hardware — tap toggles real audio.muted directly!
-              if (canSetVolume) setShowVolume((v) => !v);
-              else toggleMute();
+              if (ytTrack) toggleMute();
+              else setShowVolume((v) => !v);
             }}
-            aria-label={canSetVolume ? 'Volume' : isMuted || volume === 0 ? 'Unmute' : 'Mute'}
-            aria-expanded={canSetVolume ? showVolume : undefined}
+            aria-label={ytTrack ? (isMuted || volume === 0 ? 'Unmute' : 'Mute') : 'Volume'}
+            aria-expanded={!ytTrack ? showVolume : undefined}
           >
             {isMuted || volume === 0 ? <IoMdVolumeOff size={18} /> : <IoMdVolumeHigh size={18} />}
           </button>
@@ -842,7 +1002,15 @@ const Player = () => {
         {/* Slide-Up Overlay Sheet */}
         {sheet && (
           <div className="mnp-sheet-backdrop" onClick={() => setSheet(null)}>
-            <div className="mnp-sheet" onClick={(e) => e.stopPropagation()}>
+            <div
+              ref={sheetRef}
+              className="mnp-sheet"
+              onClick={(e) => e.stopPropagation()}
+              onTouchStart={handleSheetTouchStart}
+              onTouchMove={handleSheetTouchMove}
+              onTouchEnd={handleSheetTouchEnd}
+              onTouchCancel={handleSheetTouchEnd}
+            >
               <div className="mnp-sheet-handle" />
               <div className="mnp-sheet-header">
                 <p className="mnp-sheet-title">
