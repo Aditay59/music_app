@@ -13,7 +13,7 @@ import {
 } from 'react-icons/fa';
 import apiClient, { FALLBACK_COVER, formatTime, isDemoMode } from '../Spotify/Spotify';
 import { fetchITunesAlbumTracks } from '../services/itunesApi';
-import { hasYouTubeKey, resolveYouTubeAlbumPlaylistMap } from '../services/youtubeApi';
+import { isYouTubeDiscoveryEnabled, resolveYouTubeAlbumPlaylistMap } from '../services/youtubeApi';
 import { useLocalLibrary } from '../context/LocalLibraryContext';
 import { usePlayer } from '../context/PlayerContext';
 import AddToPlaylistMenu from '../components/AddToPlaylistMenu';
@@ -52,7 +52,7 @@ const AlbumDetail = () => {
           setAlbum(res.album);
           setTracks(res.tracks);
           // 1-call quota-saving album match (search.list?type=playlist -> playlistItems.list)
-          if (res.album?.name && res.tracks?.length && hasYouTubeKey()) {
+          if (res.album?.name && res.tracks?.length && isYouTubeDiscoveryEnabled()) {
             const p = resolveYouTubeAlbumPlaylistMap(res.album.name, res.album.artist, res.tracks)
               .then((map) => {
                 if (cancelled || !map) return {};

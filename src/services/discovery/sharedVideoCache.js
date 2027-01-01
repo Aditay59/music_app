@@ -67,7 +67,7 @@ export async function markSharedVideoFailed(trackKey, failedVideoId, reason = 'e
 
 export async function getSharedSerpApiUsage() {
   try {
-    const res = await fetchWithTimeout('/api/video-cache?action=usage');
+    const res = await fetchWithTimeout('/api/tunebox/backup/yt-search-backup/usage');
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
     return data?.configured ? data.usage || null : null;

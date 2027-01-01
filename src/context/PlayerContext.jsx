@@ -3,13 +3,20 @@ import apiClient, { FALLBACK_COVER, isDemoMode, normalizeTrack } from '../Spotif
 import { searchITunesTracks } from '../services/itunesApi';
 import { resolveSeekableAudiusStream } from '../services/audiusApi';
 import { resolveBestPlaybackSource } from '../services/playbackResolver';
-import { hasYouTubeKey } from '../services/youtubeApi';
+import { isYouTubeDiscoveryEnabled } from '../services/youtubeApi';
 import { useLocalLibrary } from './LocalLibraryContext';
 
 const PlayerContext = createContext(null);
 const LAST_SESSION_KEY = 'vs_last_session_v1';
 const VOLUME_KEY = 'vs_volume_v2';
 const EQ_KEY = 'vs_eq_v1';
+const BACKGROUND_AUDIO_KEY = 'vs_background_audio';
+
+function isMobileAudioDevice() {
+  const { userAgent, platform, maxTouchPoints } = navigator;
+  return /Android|iPhone|iPad|iPod/i.test(userAgent) ||
+    (platform === 'MacIntel' && maxTouchPoints > 1);
+}
 
 export const EQ_BANDS = [
   { freq: 60, type: 'lowshelf', label: '60Hz' },
@@ -77,11 +84,26 @@ export const PlayerProvider = ({ children }) => {
   const { isTrackLiked, toggleLocalLike, recordRecent, playlists: localPlaylists, localHydrated } =
     useLocalLibrary();
   const audioRef = useRef(null);
-  if (!audioRef.current) {
-    audioRef.current = new Audio();
-    audioRef.current.preload = 'metadata';
-    audioRef.current.crossOrigin = 'anonymous';
-  }
+  const mobileAudio = isMobileAudioDevice();
+  const [preferBackgroundAudio, setPreferBackgroundAudio] = useState(
+    () => mobileAudio && localStorage.getItem(BACKGROUND_AUDIO_KEY) !== 'false'
+  );
+  // A Web Audio source stays attached to its media element for that element's lifetime.
+  const [backgroundAudio] = useState(preferBackgroundAudio);
+
+  const toggleBackgroundAudio = useCallback(() => {
+    const next = !preferBackgroundAudio;
+    localStorage.setItem(BACKGROUND_AUDIO_KEY, String(next));
+    setPreferBackgroundAudio(next);
+  }, [preferBackgroundAudio]);
+
+  useEffect(() => {
+    const session = navigator.audioSession;
+    if (!backgroundAudio || !session) return;
+    const previous = session.type;
+    session.type = 'playback';
+    return () => { session.type = previous; };
+  }, [backgroundAudio]);
 
   const initialSession = useRef(readLastSession()).current;
   const [queue, setQueue] = useState(initialSession.queue);
@@ -146,9 +168,9 @@ export const PlayerProvider = ({ children }) => {
 
   const ensureEqGraph = useCallback(() => {
     const audio = audioRef.current;
-    if (!audio) return null;
+    if (!audio || backgroundAudio) return null;
     if (eqGraphRef.current) {
-      if (eqGraphRef.current.ctx.state === 'suspended') {
+      if (['suspended', 'interrupted'].includes(eqGraphRef.current.ctx.state)) {
         eqGraphRef.current.ctx.resume().catch(() => {});
       }
       return eqGraphRef.current;
@@ -196,7 +218,7 @@ export const PlayerProvider = ({ children }) => {
     } catch {
       return null;
     }
-  }, [applyEqToGraph]);
+  }, [applyEqToGraph, backgroundAudio]);
 
   useEffect(() => {
     if (eq.enabled) {
@@ -552,7 +574,7 @@ export const PlayerProvider = ({ children }) => {
         }
       } catch {}
     }
-  }, []);
+  }, [backgroundAudio]);
 
   useEffect(() => {
     applyVolumeOutput(volume, isMuted);
@@ -634,7 +656,7 @@ export const PlayerProvider = ({ children }) => {
       // On initial reload hydration, show the last played song paused without auto-blaring audio
       if (skipAutoplayOnHydrateRef.current) {
         skipAutoplayOnHydrateRef.current = false;
-        if (currentTrack.source === 'itunes' && hasYouTubeKey()) {
+        if (currentTrack.source === 'itunes' && isYouTubeDiscoveryEnabled()) {
           hydratedUnresolvedIdRef.current = currentTrack.id;
         }
         setIsLoading(false);
@@ -666,7 +688,7 @@ export const PlayerProvider = ({ children }) => {
     if (
       currentTrack.source === 'itunes' &&
       !skipAutoplayOnHydrateRef.current &&
-      hasYouTubeKey()
+      isYouTubeDiscoveryEnabled()
     ) {
       audio.pause();
       audio.removeAttribute('src');
@@ -747,23 +769,31 @@ export const PlayerProvider = ({ children }) => {
 
   // ── Media Session API (AirPods stem taps, Mac Control Center, iPhone Lock Screen!) ──
   useEffect(() => {
-    if (!('mediaSession' in navigator) || !currentTrack) return;
+    const session = navigator.mediaSession;
+    if (!session) return;
+    if (!currentTrack) {
+      session.metadata = null;
+      session.playbackState = 'none';
+      return;
+    }
     const cover = currentTrack.album?.images?.[0]?.url || FALLBACK_COVER;
     try {
-      navigator.mediaSession.metadata = new MediaMetadata({
+      session.metadata = new MediaMetadata({
         title: currentTrack.name || 'VibeStream',
         artist: (currentTrack.artists || []).map((a) => a.name).join(', ') || 'Unknown Artist',
         album: currentTrack.album?.name || 'VibeStream',
         artwork: cover.startsWith('data:')
           ? [{ src: cover, sizes: '512x512', type: 'image/svg+xml' }]
-          : [
-              { src: cover, sizes: '192x192', type: 'image/jpeg' },
-              { src: cover, sizes: '512x512', type: 'image/jpeg' },
-            ],
+          : [{ src: new URL(cover, window.location.href).href }],
       });
     } catch {}
 
-    navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
+  }, [currentTrack]);
+
+  useEffect(() => {
+    if (navigator.mediaSession) {
+      navigator.mediaSession.playbackState = currentTrack ? (isPlaying ? 'playing' : 'paused') : 'none';
+    }
   }, [currentTrack, isPlaying]);
 
   const playbackPosRef = useRef({ progress: 0, duration: 0 });
@@ -780,12 +810,21 @@ export const PlayerProvider = ({ children }) => {
       } catch {}
     };
 
+    const seekAudio = (seconds) => {
+      if (!audio.src || !Number.isFinite(seconds) || !Number.isFinite(audio.duration)) return;
+      audio.currentTime = Math.max(0, Math.min(audio.duration, seconds));
+      setProgress(audio.currentTime);
+    };
+
     safeSet('play', () => {
-      if (ytActiveRef.current && ytControllerRef.current) {
-        ytControllerRef.current.play?.();
+      if (ytActiveRef.current) {
+        if (!document.hidden) ytControllerRef.current?.play?.();
         return;
       }
-      if (audio?.src) audio.play().catch(() => {});
+      if (audio.src) {
+        if (eqGraphRef.current) ensureEqGraph();
+        audio.play().catch(() => {});
+      }
     });
     safeSet('pause', () => {
       if (ytActiveRef.current && ytControllerRef.current) {
@@ -805,10 +844,7 @@ export const PlayerProvider = ({ children }) => {
         setProgress(nextT);
         return;
       }
-      if (audio && audio.src) {
-        audio.currentTime = Math.max(0, Math.min(audio.duration || 30, details.seekTime));
-        setProgress(audio.currentTime);
-      }
+      seekAudio(details.seekTime);
     });
     safeSet('seekbackward', (details) => {
       const offset = details.seekOffset || 5;
@@ -818,10 +854,7 @@ export const PlayerProvider = ({ children }) => {
         setProgress(nextT);
         return;
       }
-      if (audio && audio.src) {
-        audio.currentTime = Math.max(0, audio.currentTime - offset);
-        setProgress(audio.currentTime);
-      }
+      seekAudio(audio.currentTime - offset);
     });
     safeSet('seekforward', (details) => {
       const offset = details.seekOffset || 5;
@@ -832,12 +865,14 @@ export const PlayerProvider = ({ children }) => {
         setProgress(nextT);
         return;
       }
-      if (audio && audio.src) {
-        audio.currentTime = Math.min(audio.duration || 30, audio.currentTime + offset);
-        setProgress(audio.currentTime);
-      }
+      seekAudio(audio.currentTime + offset);
     });
-  }, [handleNext, handlePrev]);
+    return () => {
+      for (const action of ['play', 'pause', 'previoustrack', 'nexttrack', 'seekto', 'seekbackward', 'seekforward']) {
+        safeSet(action, null);
+      }
+    };
+  }, [ensureEqGraph, handleNext, handlePrev]);
 
   useEffect(() => {
     if (!('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) return;
@@ -893,7 +928,7 @@ export const PlayerProvider = ({ children }) => {
       loadedTrackIdRef.current === target.id &&
       target.source === 'itunes' &&
       hydratedUnresolvedIdRef.current === target.id &&
-      hasYouTubeKey()
+      isYouTubeDiscoveryEnabled()
     ) {
       loadedTrackIdRef.current = null;
       hydratedUnresolvedIdRef.current = null;
@@ -987,7 +1022,7 @@ export const PlayerProvider = ({ children }) => {
       audio.paused &&
       currentTrack.source === 'itunes' &&
       hydratedUnresolvedIdRef.current === currentTrack.id &&
-      hasYouTubeKey()
+      isYouTubeDiscoveryEnabled()
     ) {
       hydratedUnresolvedIdRef.current = null;
       const myToken = ++resolveTokenRef.current;
@@ -1103,7 +1138,7 @@ export const PlayerProvider = ({ children }) => {
     }
     setVolumeState(clamped);
     // Apply synchronously inside the user gesture so mobile browsers honor unMute()/volume updates immediately!
-    if (!ytActiveRef.current && typeof Audio !== 'undefined') {
+    if (!backgroundAudio && !ytActiveRef.current) {
       try {
         const test = audioRef.current;
         if (test) {
@@ -1118,7 +1153,7 @@ export const PlayerProvider = ({ children }) => {
       }
     }
     applyVolumeOutput(clamped, nextMuted);
-  }, [applyVolumeOutput, ensureEqGraph]);
+  }, [applyVolumeOutput, backgroundAudio, ensureEqGraph]);
 
   const toggleMute = useCallback(() => {
     if (isMuted || volume === 0) {
@@ -1392,6 +1427,10 @@ export const PlayerProvider = ({ children }) => {
         volume,
         isMuted,
         eq,
+        mobileAudio,
+        backgroundAudio,
+        preferBackgroundAudio,
+        toggleBackgroundAudio,
         toggleEq,
         setEqBand,
         applyEqPreset,
@@ -1421,6 +1460,12 @@ export const PlayerProvider = ({ children }) => {
         toggleLike,
       }}
     >
+      <audio
+        ref={audioRef}
+        preload="metadata"
+        crossOrigin={backgroundAudio ? undefined : 'anonymous'}
+        hidden
+      />
       {children}
     </PlayerContext.Provider>
   );
