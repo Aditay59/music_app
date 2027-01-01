@@ -118,10 +118,51 @@ const YouTubeFallbackModal = () => {
   const ytPlayerRef = useRef(null);
   const pollTimerRef = useRef(null);
   const sizeRef = useRef({ w: 310, h: 310 });
-  const autoplayKickRef = useRef(false);
+  const autoplayKickRef = useRef(0);
+  const kickTimersRef = useRef([]);
   const volumeStateRef = useRef({ volume, isMuted });
   const isExpandedRef = useRef(isPlayerExpanded);
   const stateRef = useRef({ candidates: [], activeIdx: 0, blocked: new Set(), queueLen: 0 });
+
+  const clearKickTimers = useCallback(() => {
+    kickTimersRef.current.forEach((id) => clearTimeout(id));
+    kickTimersRef.current = [];
+  }, []);
+
+  const scheduleAutoplayKick = useCallback((p, YT) => {
+    clearKickTimers();
+    autoplayKickRef.current = 2;
+    try {
+      p.playVideo?.();
+    } catch {}
+
+    // Retry once quickly if YouTube lingers in CUED (5) or UNSTARTED (-1) after load/mount
+    const t1 = setTimeout(() => {
+      try {
+        const st = p.getPlayerState?.();
+        if (st === YT.PlayerState.PLAYING || st === YT.PlayerState.BUFFERING) return;
+        if (autoplayKickRef.current > 0) {
+          autoplayKickRef.current -= 1;
+          p.playVideo?.();
+        }
+      } catch {}
+    }, 220);
+
+    // Clear loader promptly if video is ready & waiting for a user tap (autoplay policy block)
+    const t2 = setTimeout(() => {
+      try {
+        const st = p.getPlayerState?.();
+        if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
+          autoplayKickRef.current = 0;
+          syncYtPlayback({ playing: false, buffering: false });
+        }
+      } catch {
+        syncYtPlayback({ playing: false, buffering: false });
+      }
+    }, 750);
+
+    kickTimersRef.current.push(t1, t2);
+  }, [clearKickTimers, syncYtPlayback]);
 
   useEffect(() => {
     volumeStateRef.current = { volume, isMuted };
@@ -262,6 +303,7 @@ const YouTubeFallbackModal = () => {
   }, [stopPolling, syncYtPlayback]);
 
   const destroyPlayer = useCallback(() => {
+    clearKickTimers();
     stopPolling();
     registerYtController(null);
     iframeRef.current = null;
@@ -269,7 +311,7 @@ const YouTubeFallbackModal = () => {
       ytPlayerRef.current?.destroy?.();
     } catch {}
     ytPlayerRef.current = null;
-  }, [stopPolling, registerYtController]);
+  }, [clearKickTimers, stopPolling, registerYtController]);
 
   const runSearch = useCallback(async (mode = 'primary') => {
     if (!ytTrack) return;
@@ -312,16 +354,18 @@ const YouTubeFallbackModal = () => {
       if (!results.length) {
         setCandidates([]);
         setError(res.reason || 'No matching embeddable uploads found.');
+        syncYtPlayback({ playing: false, buffering: false });
       } else {
         setCandidates(results);
       }
     } catch (err) {
       setCandidates([]);
       setError(err?.message || 'Could not search YouTube right now.');
+      syncYtPlayback({ playing: false, buffering: false });
     } finally {
       setLoading(false);
     }
-  }, [ytTrack]);
+  }, [ytTrack, syncYtPlayback]);
 
   useEffect(() => {
     if (!ytTrack) {
@@ -396,12 +440,9 @@ const YouTubeFallbackModal = () => {
         if (cancelled || !playerContainerRef.current) return;
 
         if (ytPlayerRef.current && typeof ytPlayerRef.current.loadVideoById === 'function') {
-          autoplayKickRef.current = true;
-          ytPlayerRef.current.loadVideoById(activeCandidate.videoId);
-          try {
-            ytPlayerRef.current.playVideo?.();
-          } catch {}
+          ytPlayerRef.current.loadVideoById({ videoId: activeCandidate.videoId, startSeconds: 0 });
           applyIframePixelSize(sizeRef.current.w, sizeRef.current.h, isExpandedRef.current);
+          scheduleAutoplayKick(ytPlayerRef.current, YT);
           return;
         }
 
@@ -441,13 +482,12 @@ const YouTubeFallbackModal = () => {
         playerContainerRef.current.appendChild(iframe);
         iframeRef.current = iframe;
 
-        autoplayKickRef.current = true;
         ytPlayerRef.current = new YT.Player(iframe, {
           events: {
             onReady: (ev) => {
               const p = ev.target;
-              applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);
-              setTimeout(() => applyIframePixelSize(sizeRef.current.w, sizeRef.current.h), 180);
+              applyIframePixelSize(sizeRef.current.w, sizeRef.current.h, isExpandedRef.current);
+              setTimeout(() => applyIframePixelSize(sizeRef.current.w, sizeRef.current.h, isExpandedRef.current), 180);
               try {
                 const { volume: v, isMuted: m } = volumeStateRef.current;
                 if (m || v === 0) p.mute?.();
@@ -468,54 +508,51 @@ const YouTubeFallbackModal = () => {
                 const dur = Number(p.getDuration?.()) || 0;
                 if (dur > 0) syncYtPlayback({ dur });
               } catch {}
-              // Actively kick off playback (browsers often ignore URL autoplay=1 on dynamically created iframes)
-              try {
-                p.playVideo?.();
-              } catch {}
-              setTimeout(() => {
-                try {
-                  const st = p.getPlayerState?.();
-                  if (st !== YT.PlayerState.PLAYING && st !== YT.PlayerState.BUFFERING) {
-                    if (autoplayKickRef.current) {
-                      autoplayKickRef.current = false;
-                      p.playVideo?.();
-                    }
-                    // If browser policy still blocks sound autoplay, stop spinning cleanly
-                    setTimeout(() => {
-                      try {
-                        const st2 = p.getPlayerState?.();
-                        if (st2 !== YT.PlayerState.PLAYING && st2 !== YT.PlayerState.BUFFERING) {
-                          syncYtPlayback({ playing: false, buffering: false });
-                        }
-                      } catch {}
-                    }, 900);
-                  }
-                } catch {}
-              }, 350);
+              scheduleAutoplayKick(p, YT);
             },
             onStateChange: (ev) => {
               const p = ev.target;
-              if (ev.data === YT.PlayerState.CUED && autoplayKickRef.current) {
-                autoplayKickRef.current = false;
-                try {
-                  p.playVideo?.();
-                } catch {}
+              if (ev.data === YT.PlayerState.CUED || ev.data === YT.PlayerState.UNSTARTED) {
+                if (autoplayKickRef.current > 0) {
+                  autoplayKickRef.current -= 1;
+                  try {
+                    p.playVideo?.();
+                  } catch {}
+                } else {
+                  // Cued and waiting for user play tap — never spin the loader!
+                  syncYtPlayback({ playing: false, buffering: false });
+                }
               } else if (ev.data === YT.PlayerState.PLAYING) {
-                autoplayKickRef.current = false;
+                clearKickTimers();
+                autoplayKickRef.current = 0;
                 autoSkipsRef.current = 0;
                 setError('');
-                applyIframePixelSize(sizeRef.current.w, sizeRef.current.h);
+                applyIframePixelSize(sizeRef.current.w, sizeRef.current.h, isExpandedRef.current);
                 const dur = Number(p.getDuration?.()) || 0;
                 const cur = Number(p.getCurrentTime?.()) || 0;
                 syncYtPlayback({ playing: true, buffering: false, currentTime: cur, dur });
                 startPolling();
               } else if (ev.data === YT.PlayerState.PAUSED) {
+                clearKickTimers();
+                autoplayKickRef.current = 0;
                 stopPolling();
                 const cur = Number(p.getCurrentTime?.()) || 0;
                 syncYtPlayback({ playing: false, buffering: false, currentTime: cur });
               } else if (ev.data === YT.PlayerState.BUFFERING) {
                 syncYtPlayback({ buffering: true });
+                const guard = setTimeout(() => {
+                  try {
+                    const st = p.getPlayerState?.();
+                    if (st !== YT.PlayerState.BUFFERING) {
+                      syncYtPlayback({ playing: st === YT.PlayerState.PLAYING, buffering: false });
+                    }
+                  } catch {
+                    syncYtPlayback({ buffering: false });
+                  }
+                }, 1400);
+                kickTimersRef.current.push(guard);
               } else if (ev.data === YT.PlayerState.ENDED) {
+                clearKickTimers();
                 stopPolling();
                 syncYtPlayback({ playing: false, buffering: false });
                 if (stateRef.current.queueLen > 1) {
@@ -525,6 +562,8 @@ const YouTubeFallbackModal = () => {
               }
             },
             onError: (ev) => {
+              clearKickTimers();
+              syncYtPlayback({ playing: false, buffering: false });
               const code = ev?.data;
               if ([100, 101, 150, 153].includes(code)) {
                 stopPolling();
@@ -548,6 +587,8 @@ const YouTubeFallbackModal = () => {
     applyIframePixelSize,
     advanceToNextPlayable,
     computeIframeDims,
+    clearKickTimers,
+    scheduleAutoplayKick,
     registerYtController,
     syncYtPlayback,
     startPolling,
@@ -578,7 +619,7 @@ const YouTubeFallbackModal = () => {
         width: `${slotRect.width}px`,
         height: `${slotRect.height}px`,
         transform: expandSettled
-          ? 'translate3d(var(--yt-swipe-x, 0px), var(--yt-swipe-y, 0px), 0) scale(var(--yt-swipe-scale, 1)) rotate(var(--yt-swipe-rot, 0deg))'
+          ? 'translate3d(var(--yt-swipe-x, 0px), calc(var(--yt-swipe-y, 0px) + var(--mnp-pull-y, 0px)), 0) scale(var(--yt-swipe-scale, 1)) rotate(var(--yt-swipe-rot, 0deg))'
           : 'translate3d(0px, 12px, 0) scale(0.96)',
         opacity: expandSettled ? 'var(--yt-swipe-op, 1)' : 0,
       }

@@ -40,7 +40,7 @@ const SongCard = ({ track }) => {
           ) : (
             <Albumimage url={src} />
           )}
-          <Albuminfo album={track?.album} total={track ? [track] : []} />
+          <Albuminfo album={track?.album} total={track ? [track] : []} ytTrack={ytTrack} />
         </>
       ) : (
         <div className="songcard-lyrics-slot">

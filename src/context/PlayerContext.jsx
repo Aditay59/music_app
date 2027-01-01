@@ -180,9 +180,14 @@ export const PlayerProvider = ({ children }) => {
         prev = f;
       });
       prev.connect(limiter);
-      limiter.connect(ctx.destination);
+      // Master GainNode enables real 0-100% software volume even on iOS Safari/PWA
+      // (where HTMLAudioElement.volume is locked read-only by Apple!).
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      limiter.connect(gain);
+      gain.connect(ctx.destination);
 
-      eqGraphRef.current = { ctx, source, filters, limiter };
+      eqGraphRef.current = { ctx, source, filters, limiter, gain };
       if (ctx.state === 'suspended') {
         ctx.resume().catch(() => {});
       }
@@ -518,26 +523,41 @@ export const PlayerProvider = ({ children }) => {
     };
   }, [handleNext, currentTrack?.source]);
 
-  useEffect(() => {
+  const applyVolumeOutput = useCallback((vol, muted) => {
     const audio = audioRef.current;
-    const shouldMute = isMuted || volume === 0;
-    audio.muted = shouldMute;
-    try {
-      audio.volume = shouldMute ? 0 : volume;
-    } catch {
-      // iOS Safari treats audio.volume as read-only; audio.muted handles mute cleanly!
+    const shouldMute = muted || vol === 0;
+    const targetLevel = shouldMute ? 0 : vol;
+    if (audio) {
+      audio.muted = shouldMute;
+      try {
+        audio.volume = targetLevel;
+      } catch {
+        // iOS Safari treats audio.volume as read-only; GainNode & audio.muted handle it!
+      }
+    }
+    const graph = eqGraphRef.current;
+    if (graph?.gain) {
+      try {
+        // Keep native audio volume at 1 when GainNode drives level on iOS so we don't double-attenuate
+        const canAudioVol = audio && Math.abs((audio.volume ?? 1) - targetLevel) < 0.05;
+        graph.gain.gain.setTargetAtTime(canAudioVol ? 1 : targetLevel, graph.ctx.currentTime, 0.015);
+      } catch {}
     }
     if (ytControllerRef.current) {
       try {
         if (shouldMute) ytControllerRef.current.mute?.();
         else {
           ytControllerRef.current.unMute?.();
-          ytControllerRef.current.setVolume?.(Math.round(volume * 100));
+          ytControllerRef.current.setVolume?.(Math.round(vol * 100));
         }
       } catch {}
     }
+  }, []);
+
+  useEffect(() => {
+    applyVolumeOutput(volume, isMuted);
     localStorage.setItem(VOLUME_KEY, String(volume));
-  }, [volume, isMuted]);
+  }, [volume, isMuted, applyVolumeOutput]);
 
   // Load new track ONLY when track ID changes (pause/resume never restarts!)
   useEffect(() => {
@@ -1074,6 +1094,7 @@ export const PlayerProvider = ({ children }) => {
 
   const setVolume = useCallback((val) => {
     const clamped = Math.max(0, Math.min(1, Number(val)));
+    const nextMuted = clamped === 0;
     if (clamped > 0) {
       lastNonZeroVolumeRef.current = clamped;
       setIsMuted(false);
@@ -1081,7 +1102,23 @@ export const PlayerProvider = ({ children }) => {
       setIsMuted(true);
     }
     setVolumeState(clamped);
-  }, []);
+    // Apply synchronously inside the user gesture so mobile browsers honor unMute()/volume updates immediately!
+    if (!ytActiveRef.current && typeof Audio !== 'undefined') {
+      try {
+        const test = audioRef.current;
+        if (test) {
+          const prev = test.volume;
+          test.volume = clamped;
+          if (Math.abs(test.volume - clamped) > 0.05 && clamped !== prev) {
+            ensureEqGraph();
+          }
+        }
+      } catch {
+        ensureEqGraph();
+      }
+    }
+    applyVolumeOutput(clamped, nextMuted);
+  }, [applyVolumeOutput, ensureEqGraph]);
 
   const toggleMute = useCallback(() => {
     if (isMuted || volume === 0) {
@@ -1089,11 +1126,13 @@ export const PlayerProvider = ({ children }) => {
       const restore = lastNonZeroVolumeRef.current > 0.02 ? lastNonZeroVolumeRef.current : 1;
       setVolumeState(restore);
       setIsMuted(false);
+      applyVolumeOutput(restore, false);
     } else {
       lastNonZeroVolumeRef.current = volume;
       setIsMuted(true);
+      applyVolumeOutput(volume, true);
     }
-  }, [isMuted, volume]);
+  }, [isMuted, volume, applyVolumeOutput]);
 
   const toggleEq = useCallback(() => {
     setEq((prev) => {

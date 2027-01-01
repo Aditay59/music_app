@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react';
 import {
   IoMdPause,
   IoMdPlay,
@@ -33,6 +34,19 @@ const MiniPlayer = () => {
     toggleLike,
   } = usePlayer();
 
+  const [dragStyle, setDragStyle] = useState(null);
+  const swipeRef = useRef({
+    active: false,
+    x: 0,
+    y: 0,
+    t: 0,
+    axis: null, // 'x' | 'y'
+    dx: 0,
+    dy: 0,
+    moved: false,
+  });
+  const suppressClickRef = useRef(false);
+
   if (!currentTrack) return null;
 
   const cover = currentTrack.album?.images?.[0]?.url || FALLBACK_COVER;
@@ -41,9 +55,100 @@ const MiniPlayer = () => {
   const isInitialLoading = isLoading && progress <= 0.1;
   const isSeekBuffering = isLoading && progress > 0.1;
 
+  const onTouchStart = (e) => {
+    if (window.innerWidth > 720) return;
+    if (e.target.closest('input, button')) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    swipeRef.current = {
+      active: true,
+      x: t.clientX,
+      y: t.clientY,
+      t: Date.now(),
+      axis: null,
+      dx: 0,
+      dy: 0,
+      moved: false,
+    };
+  };
+
+  const onTouchMove = (e) => {
+    const st = swipeRef.current;
+    if (!st.active) return;
+    const t = e.touches?.[0];
+    if (!t) return;
+    const dx = t.clientX - st.x;
+    const dy = t.clientY - st.y;
+    if (!st.axis && (Math.abs(dx) > 7 || Math.abs(dy) > 7)) {
+      st.axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+    }
+    if (!st.axis) return;
+    st.dx = dx;
+    st.dy = dy;
+    st.moved = true;
+
+    if (st.axis === 'x') {
+      const clamped = Math.max(-110, Math.min(110, dx));
+      setDragStyle({
+        transform: `translate3d(${clamped}px, 0, 0)`,
+        opacity: Math.max(0.55, 1 - Math.abs(clamped) / 220),
+        transition: 'none',
+      });
+    } else if (dy < 0) {
+      const lift = Math.max(-72, dy * 0.6);
+      setDragStyle({
+        transform: `translate3d(0, ${lift}px, 0)`,
+        transition: 'none',
+      });
+    }
+  };
+
+  const onTouchEnd = () => {
+    const st = swipeRef.current;
+    if (!st.active) return;
+    st.active = false;
+    const elapsed = Date.now() - st.t;
+    setDragStyle(null);
+
+    if (!st.moved || !st.axis) return;
+
+    if (st.axis === 'x') {
+      const isFlick = elapsed < 260 && Math.abs(st.dx) >= 30;
+      if (st.dx <= -48 || (isFlick && st.dx < 0)) {
+        suppressClickRef.current = true;
+        handleNext(false);
+        setTimeout(() => { suppressClickRef.current = false; }, 220);
+      } else if (st.dx >= 48 || (isFlick && st.dx > 0)) {
+        suppressClickRef.current = true;
+        handlePrev();
+        setTimeout(() => { suppressClickRef.current = false; }, 220);
+      }
+    } else if (st.axis === 'y') {
+      const isUpFlick = elapsed < 260 && st.dy <= -24;
+      if (st.dy <= -38 || isUpFlick) {
+        suppressClickRef.current = true;
+        openFullPlayer();
+        setTimeout(() => { suppressClickRef.current = false; }, 220);
+      }
+    }
+  };
+
   return (
-    <div className={`miniplayer ${isLoading ? 'is-loading' : ''}`}>
-      <div className="mini-left" onClick={openFullPlayer}>
+    <div
+      className={`miniplayer ${isLoading ? 'is-loading' : ''}`}
+      style={dragStyle || undefined}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
+      onTouchCancel={onTouchEnd}
+    >
+      <div
+        className="mini-left"
+        onClick={() => {
+          if (suppressClickRef.current) return;
+          openFullPlayer();
+        }}
+      >
         <img
           src={cover}
           alt={currentTrack.name}
