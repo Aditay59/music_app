@@ -2,7 +2,7 @@
 // Uses duration-weighted candidate scoring, Unicode-safe chorus block detection,
 // and smart 30s preview entry candidates (Chorus 1 / Chorus 2 / Hook).
 
-const LRCLIB_BASE = '/api/lrclib';
+const LRCLIB_BASE = '/api/tunebox/lrclib';
 
 const LRCLIB_HEADERS = {
   'Lrclib-Client': 'VibeStream v1.0 (https://github.com/Aditay59/music_app)',
@@ -132,7 +132,7 @@ export async function fetchLyrics(track) {
     });
     if (albumName && albumName !== 'Single') params.set('album_name', albumName);
     if (fullDurSec > 40) params.set('duration', String(fullDurSec));
-    const exact = await fetchJson(`${LRCLIB_BASE}/api/get?${params.toString()}`);
+    const exact = await fetchJson(`${LRCLIB_BASE}/get?${params.toString()}`);
     if (exact?.syncedLyrics) {
       const durDiff = fullDurSec > 40 && exact.duration ? Math.abs(exact.duration - fullDurSec) : 0;
       if (durDiff <= 6) record = exact;
@@ -153,7 +153,7 @@ export async function fetchLyrics(track) {
 
     for (const q of queries) {
       try {
-        const list = await fetchJson(`${LRCLIB_BASE}/api/search?q=${encodeURIComponent(q)}`);
+        const list = await fetchJson(`${LRCLIB_BASE}/search?q=${encodeURIComponent(q)}`);
         if (Array.isArray(list)) {
           for (const item of list) {
             const k = item.id || `${item.trackName}|${item.artistName}|${item.duration}`;

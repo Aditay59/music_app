@@ -1,18 +1,13 @@
 import { normalizeDiscoveryCandidate } from './types';
 
-// Official Last.fm Web Services adapter (https://www.last.fm/api).
-// Browser CORS verified: Access-Control-Allow-Origin: *
-// Rate limit: 5 req/sec per IP/key. Metadata discovery ONLY (does NOT return YouTube videoIds).
-const LASTFM_KEY = import.meta.env?.VITE_LASTFM_API_KEY || '';
-const BASE = 'https://ws.audioscrobbler.com/2.0/';
+const BASE = '/api/tunebox/lastfm';
 
 export const lastFmProvider = {
   id: 'lastfm',
-  isConfigured: () => Boolean(LASTFM_KEY && LASTFM_KEY.trim().length > 8),
 
   async searchSongs(query, { limit = 10 } = {}) {
-    if (!this.isConfigured() || !query?.trim()) return [];
-    const url = `${BASE}?method=track.search&track=${encodeURIComponent(query)}&limit=${limit}&api_key=${encodeURIComponent(LASTFM_KEY)}&format=json`;
+    if (!query?.trim()) return [];
+    const url = `${BASE}?method=track.search&track=${encodeURIComponent(query)}&limit=${limit}`;
     const res = await fetch(url);
     if (!res.ok) return [];
     const data = await res.json().catch(() => null);
@@ -31,8 +26,8 @@ export const lastFmProvider = {
   },
 
   async getSimilarTracks(title, artist, { limit = 10 } = {}) {
-    if (!this.isConfigured() || !title || !artist) return [];
-    const url = `${BASE}?method=track.getsimilar&track=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&limit=${limit}&api_key=${encodeURIComponent(LASTFM_KEY)}&format=json`;
+    if (!title || !artist) return [];
+    const url = `${BASE}?method=track.getsimilar&track=${encodeURIComponent(title)}&artist=${encodeURIComponent(artist)}&limit=${limit}`;
     const res = await fetch(url);
     if (!res.ok) return [];
     const data = await res.json().catch(() => null);

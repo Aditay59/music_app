@@ -1,4 +1,4 @@
-// Browser client for the shared Netlify Blobs canonical videoId store (/api/video-cache).
+// Browser client for the shared TuneBox canonical videoId store (/api/tunebox/video-cache).
 // Fails silently & quickly so offline/slow connections never delay local playback.
 
 const TIMEOUT_MS = 2500;
@@ -17,7 +17,7 @@ export async function getSharedVideo(trackKey) {
   const key = String(trackKey || '').trim().toLowerCase();
   if (!key || key.length < 2) return null;
   try {
-    const res = await fetchWithTimeout(`/api/video-cache?key=${encodeURIComponent(key)}`);
+    const res = await fetchWithTimeout(`/api/tunebox/video-cache?key=${encodeURIComponent(key)}`);
     if (!res.ok) return null;
     const data = await res.json().catch(() => null);
     if (!data?.configured || !data?.hit || !data?.record?.videoId) return null;
@@ -31,7 +31,7 @@ export async function getSharedVideo(trackKey) {
 export async function saveSharedVideo(record) {
   if (!record?.trackKey || !record?.videoId) return false;
   try {
-    const res = await fetchWithTimeout('/api/video-cache', {
+    const res = await fetchWithTimeout('/api/tunebox/video-cache', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(record),
@@ -47,7 +47,7 @@ export async function saveSharedVideo(record) {
 export async function markSharedVideoFailed(trackKey, failedVideoId, reason = 'embed-blocked') {
   if (!trackKey || !failedVideoId) return false;
   try {
-    const res = await fetchWithTimeout('/api/video-cache', {
+    const res = await fetchWithTimeout('/api/tunebox/video-cache', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

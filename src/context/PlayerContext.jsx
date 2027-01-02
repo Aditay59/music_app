@@ -1,3 +1,4 @@
+import { artworkUrl, playbackUrl } from '../utils/providerAssets';
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import apiClient, { FALLBACK_COVER, isDemoMode, normalizeTrack } from '../Spotify/Spotify';
 import { searchITunesTracks } from '../services/itunesApi';
@@ -714,7 +715,7 @@ export const PlayerProvider = ({ children }) => {
               copy[idx] = mergedTrack;
               return copy;
             });
-            startAudio(mergedTrack.preview_url);
+            startAudio(playbackUrl(mergedTrack));
             return;
           }
           if (resolved.provider === 'youtube' && resolved.candidates?.length && !isRawIpHost) {
@@ -730,11 +731,11 @@ export const PlayerProvider = ({ children }) => {
             return;
           }
           // Fallback cleanly to official 30s iTunes preview
-          startAudio(currentTrack.preview_url);
+          startAudio(playbackUrl(currentTrack));
         })
         .catch(() => {
           if (myToken !== resolveTokenRef.current) return;
-          startAudio(currentTrack.preview_url);
+          startAudio(playbackUrl(currentTrack));
         });
       return;
     }
@@ -751,7 +752,7 @@ export const PlayerProvider = ({ children }) => {
       return;
     }
 
-    startAudio(currentTrack.preview_url);
+    startAudio(playbackUrl(currentTrack));
   }, [currentTrack, recordRecent]);
 
   // Sync Spotify likes if on real Spotify track
@@ -784,7 +785,7 @@ export const PlayerProvider = ({ children }) => {
         album: currentTrack.album?.name || 'VibeStream',
         artwork: cover.startsWith('data:')
           ? [{ src: cover, sizes: '512x512', type: 'image/svg+xml' }]
-          : [{ src: new URL(cover, window.location.href).href }],
+          : [{ src: new URL(artworkUrl(cover), window.location.href).href }],
       });
     } catch {}
 
@@ -956,7 +957,7 @@ export const PlayerProvider = ({ children }) => {
               copy[idx] = mergedTrack;
               return copy;
             });
-            audio.src = mergedTrack.preview_url;
+            audio.src = playbackUrl(mergedTrack);
             audio.load();
             audio.play().catch(() => {
               setIsPlaying(false);
@@ -979,7 +980,7 @@ export const PlayerProvider = ({ children }) => {
           }
           loadedTrackIdRef.current = target.id;
           if (target.preview_url) {
-            audio.src = target.preview_url;
+            audio.src = playbackUrl(target);
             audio.load();
             audio.play().catch(() => {
               setIsPlaying(false);
@@ -1045,7 +1046,7 @@ export const PlayerProvider = ({ children }) => {
               copy[idx] = mergedTrack;
               return copy;
             });
-            audio.src = mergedTrack.preview_url;
+            audio.src = playbackUrl(mergedTrack);
             audio.load();
             audio.play().catch(() => {
               setIsPlaying(false);

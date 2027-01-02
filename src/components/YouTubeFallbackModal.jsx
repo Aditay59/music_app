@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FaTimes, FaExpandAlt, FaRedo, FaExternalLinkAlt } from 'react-icons/fa';
 import { discoverYouTubeVideoCandidates } from '../services/discovery/discoveryRouter';
@@ -740,7 +741,7 @@ const YouTubeFallbackModal = () => {
       {isInline && ambientUrl && (
         <div
           className="ytf-ambient-halo"
-          style={{ backgroundImage: `url("${ambientUrl}")` }}
+          style={{ backgroundImage: `url("${artworkUrl(ambientUrl)}")` }}
           aria-hidden="true"
         />
       )}
@@ -750,7 +751,7 @@ const YouTubeFallbackModal = () => {
         {isInline && ambientUrl && (
           <div className="ytf-ambient-bg" aria-hidden="true">
             <img
-              src={ambientUrl}
+              src={artworkUrl(ambientUrl)}
               alt=""
               className="ytf-ambient-img"
               draggable={false}

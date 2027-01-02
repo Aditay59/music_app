@@ -1,7 +1,7 @@
 import axios from 'axios';
 
 const AUTH_ENDPOINT = 'https://accounts.spotify.com/authorize';
-const TOKEN_ENDPOINT = 'https://accounts.spotify.com/api/token';
+const TOKEN_ENDPOINT = '/api/tunebox/spotify-token';
 
 export const CLIENT_ID =
   import.meta.env.VITE_SPOTIFY_CLIENT_ID || '3e27750eccfa4c6d8644e5be0d520075';
@@ -164,7 +164,7 @@ export function clearAuth() {
 
 // ── Single Clean Axios Instance (No Stacking Interceptors!) ───────
 const apiClient = axios.create({
-  baseURL: 'https://api.spotify.com/v1/',
+  baseURL: '/api/tunebox/spotify/',
 });
 
 let onUnauthorizedCallback = null;

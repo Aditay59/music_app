@@ -2,7 +2,7 @@
 // Live-verified endpoint: GET /1/lb-radio/tags?tag={tag}&pop_begin=0&pop_end=100&count={n}
 // Returns HTTP 200 with Access-Control-Allow-Origin: * (anonymous, no API key needed).
 // Returns recording MBIDs & popularity scores ONLY (no track title, no YouTube videoIds, no playback).
-const LB_BASE = 'https://api.listenbrainz.org/1';
+const LB_BASE = '/api/tunebox/listenbrainz';
 
 export const listenBrainzProvider = {
   id: 'listenbrainz',
@@ -12,7 +12,7 @@ export const listenBrainzProvider = {
     const clean = String(tag || '').trim();
     if (!clean) return [];
     const safeCount = Math.min(25, Math.max(1, Number(count) || 10));
-    const url = `${LB_BASE}/lb-radio/tags?tag=${encodeURIComponent(clean)}&pop_begin=${popBegin}&pop_end=${popEnd}&count=${safeCount}`;
+    const url = `${LB_BASE}/tags?tag=${encodeURIComponent(clean)}&pop_begin=${popBegin}&pop_end=${popEnd}&count=${safeCount}`;
     const res = await fetch(url);
     if (!res.ok) return [];
     const data = await res.json().catch(() => null);

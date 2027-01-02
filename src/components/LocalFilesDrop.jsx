@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useRef, useState } from 'react';
 import { FaCloudUploadAlt, FaFolderOpen, FaFileAudio, FaMusic, FaPlay } from 'react-icons/fa';
 import { usePlayer } from '../context/PlayerContext';
@@ -282,7 +283,7 @@ export const LocalTracksRow = ({ tracks, label }) => {
             >
               {hasArt ? (
                 <img
-                  src={art}
+                  src={artworkUrl(art)}
                   alt={t.name}
                   className="quick-pick-img"
                   onError={(e) => {

@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useState } from 'react';
 import '../styles/globalStyles.css';
 import apiClient from '../Spotify/Spotify';
@@ -40,7 +41,7 @@ const Feed = () => {
         {
           data&& data.map((playlist, index)=>(
             <div key={index} className='saved-playlist' onClick={()=>{playPlaylist(playlist.album.id)}}>
-              <img className='savedplay-img' src={playlist.album.images[0].url} alt='playlist-poster'/>
+              <img className='savedplay-img' src={artworkUrl(playlist.album.images[0].url)} alt='playlist-poster'/>
               <p className='savedplay-title' > {playlist.album.name} </p>
               <p className='playlist-subtitle'> {playlist.album.tracks.total} Songs </p>
               

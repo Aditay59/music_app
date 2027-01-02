@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { FaTimes, FaInfinity } from 'react-icons/fa';
 import { usePlayer } from '../context/PlayerContext';
 import { FALLBACK_COVER, formatTime, isDemoMode } from '../Spotify/Spotify';
@@ -53,7 +54,7 @@ const Queue = () => {
                   onClick={() => setCurrentIndex(index)}
                 >
                   <img
-                    src={track.album?.images?.[0]?.url || FALLBACK_COVER}
+                    src={artworkUrl(track.album?.images?.[0]?.url || FALLBACK_COVER)}
                     alt={track.name}
                     className="queue-thumb"
                     onError={(e) => {

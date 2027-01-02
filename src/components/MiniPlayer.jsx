@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useRef, useState } from 'react';
 import {
   IoMdPause,
@@ -150,7 +151,7 @@ const MiniPlayer = () => {
         }}
       >
         <img
-          src={cover}
+          src={artworkUrl(cover)}
           alt={currentTrack.name}
           className="mini-cover"
           onError={(e) => {

@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useRef, useState } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import Library from './Library';
@@ -108,7 +109,7 @@ const AppShell = ({ freeMode, onSignOut, onSwitchToFree }) => {
       {coverUrl && (
         <div
           className="ambient-backdrop"
-          style={{ backgroundImage: `url("${coverUrl}")` }}
+          style={{ backgroundImage: `url("${artworkUrl(coverUrl)}")` }}
         />
       )}
       <Sidebar demo={freeMode} onSignOut={onSignOut} />
@@ -132,7 +133,7 @@ const AppShell = ({ freeMode, onSignOut, onSwitchToFree }) => {
           {coverUrl && (
             <div
               className="ambient-backdrop"
-              style={{ backgroundImage: `url("${coverUrl}")`, opacity: 0.72 }}
+              style={{ backgroundImage: `url("${artworkUrl(coverUrl)}")`, opacity: 0.72 }}
             />
           )}
           <div className="full-player-overlay-inner">

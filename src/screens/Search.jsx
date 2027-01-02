@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { FaSearch, FaPlay, FaTimes, FaHeart, FaRegHeart, FaYoutube } from 'react-icons/fa';
@@ -352,7 +353,7 @@ const Search = ({ onSwitchToFree }) => {
     >
       <div className="playlist-img-wrap">
         <img
-          src={album.image || FALLBACK_COVER}
+          src={artworkUrl(album.image || FALLBACK_COVER)}
           alt={album.name}
           className="playlist-img"
           onError={(e) => {
@@ -403,7 +404,7 @@ const Search = ({ onSwitchToFree }) => {
       >
         <div className="playlist-img-wrap">
           <img
-            src={track?.album?.images?.[0]?.url || FALLBACK_COVER}
+            src={artworkUrl(track?.album?.images?.[0]?.url || FALLBACK_COVER)}
             alt={track?.name}
             className="playlist-img"
             loading="lazy"
@@ -466,7 +467,7 @@ const Search = ({ onSwitchToFree }) => {
       >
         <div className="sr-thumb-wrap">
           <img
-            src={track?.album?.images?.[0]?.url || FALLBACK_COVER}
+            src={artworkUrl(track?.album?.images?.[0]?.url || FALLBACK_COVER)}
             alt={track?.name}
             className="sr-thumb"
             loading="lazy"
@@ -782,7 +783,7 @@ const Search = ({ onSwitchToFree }) => {
                       >
                         <div className="sr-thumb-wide-wrap">
                           <img
-                            src={item.thumbnail || FALLBACK_COVER}
+                            src={artworkUrl(item.thumbnail || FALLBACK_COVER)}
                             alt={item.title}
                             className="sr-thumb-wide"
                             loading="lazy"

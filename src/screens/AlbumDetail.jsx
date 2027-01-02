@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
@@ -202,7 +203,7 @@ const AlbumDetail = () => {
         style={{ background: 'linear-gradient(135deg, rgba(56, 189, 248, 0.2), rgba(29, 185, 84, 0.14))' }}
       >
         <img
-          src={cover}
+          src={artworkUrl(cover)}
           alt={album?.name || 'Album'}
           style={{
             width: 108,
@@ -308,7 +309,7 @@ const AlbumDetail = () => {
                 </span>
                 <div className="track-main">
                   <img
-                    src={track.album?.images?.[0]?.url || cover}
+                    src={artworkUrl(track.album?.images?.[0]?.url || cover)}
                     alt={track.name}
                     className="track-thumb"
                     onError={(e) => {
