@@ -131,16 +131,16 @@ export async function discoverYouTubeVideoCandidates(query, opts = {}) {
       };
     }
 
-    // 1b. Layer 2: Shared Netlify Blobs store (/api/video-cache) -> 0 YT quota, 0 SerpApi credits!
+    // 1b. Layer 2: Shared TuneBox video cache -> 0 YT quota, 0 SerpApi credits!
     const shared = await getSharedVideo(trackKey);
     if (shared?.videoId) {
       // Auto-hydrate Layer 1 IndexedDB so repeat plays on this device cost 0 network calls
       saveCanonicalVideo({ ...shared, trackKey }).catch(() => {});
       return {
-        source: 'shared-netlify-blobs',
+        source: 'shared-tunebox-cache',
         cacheHit: true,
         quotaLimited: false,
-        providerAttempts: [{ provider: 'shared-netlify-blobs', status: 'hit', count: 1 }],
+        providerAttempts: [{ provider: 'shared-tunebox-cache', status: 'hit', count: 1 }],
         serpApiUsage: getSerpApiUsage(),
         candidates: [
           {
@@ -194,7 +194,7 @@ export async function discoverYouTubeVideoCandidates(query, opts = {}) {
         verificationStatus: 'verified',
         availabilityStatus: 'embeddable',
       });
-      // Fire-and-forget write to shared Netlify Blobs store so all devices benefit!
+      // Fire-and-forget write to shared TuneBox cache so all devices benefit!
       if (saved) saveSharedVideo(saved).catch(() => {});
     };
 
@@ -403,7 +403,7 @@ export function getDiscoveryProviderRegistry() {
     serpApiUsage: getSerpApiUsage(),
     integrated: [
       { id: 'canonical-indexeddb', role: 'permanent-video-id-cache-local', active: true },
-      { id: 'shared-netlify-blobs', role: 'permanent-video-id-cache-global', active: 'netlify-blobs (vs-video-cache)' },
+      { id: 'shared-tunebox-cache', role: 'permanent-video-id-cache-global', active: 'TuneBox PostgreSQL' },
       { id: 'itunes', role: 'metadata-and-30s-preview', active: true },
       { id: 'audius', role: 'native-full-audio', active: true },
       { id: 'youtube-data-v3', role: 'official-video-ids-and-playlists', active: youTubeDataProvider.isConfigured() },
@@ -412,7 +412,7 @@ export function getDiscoveryProviderRegistry() {
       { id: 'tavily', role: 'backup-video-id-overflow-1000mo-free', active: 'server-env (TAVILY_API_KEY)' },
       { id: 'brave', role: 'backup-video-id-overflow-1000mo-free', active: 'server-env (BRAVE_SEARCH_API_KEY)' },
       { id: 'dataforseo', role: 'backup-video-id-overflow', active: 'server-env (DATAFORSEO_LOGIN/PASSWORD)' },
-      { id: 'lastfm', role: 'metadata-and-similar-tracks', active: lastFmProvider.isConfigured() },
+      { id: 'lastfm', role: 'metadata-and-similar-tracks', active: 'server-env (LASTFM_API_KEY)' },
       { id: 'listenbrainz', role: 'open-metadata-tags', active: true },
     ],
     excludedByOperation: [

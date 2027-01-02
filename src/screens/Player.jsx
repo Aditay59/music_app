@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
@@ -578,7 +579,7 @@ const Player = () => {
         {/* Blurred Album Art Ambient Backdrop */}
         <div
           className="mnp-backdrop"
-          style={{ backgroundImage: `url("${cover}")` }}
+          style={{ backgroundImage: `url("${artworkUrl(cover)}")` }}
           aria-hidden="true"
         />
 
@@ -613,7 +614,7 @@ const Player = () => {
             <div ref={artStageRef} className={`mnp-artwork-stage ${isPlaying ? 'playing' : 'paused'}`}>
               <div
                 className="mnp-art-glow"
-                style={{ backgroundImage: `url("${cover}")` }}
+                style={{ backgroundImage: `url("${artworkUrl(cover)}")` }}
                 aria-hidden="true"
               />
               {(() => {
@@ -677,7 +678,7 @@ const Player = () => {
                       >
                         <div className="mnp-artwork-wrap adjacent">
                           <img
-                            src={prevCover}
+                            src={artworkUrl(prevCover)}
                             alt=""
                             className="mnp-artwork-img"
                             draggable={false}
@@ -689,7 +690,7 @@ const Player = () => {
                         </div>
                         <div
                           className="mnp-art-reflection"
-                          style={{ backgroundImage: `url("${prevCover}")` }}
+                          style={{ backgroundImage: `url("${artworkUrl(prevCover)}")` }}
                         />
                       </div>
                     )}
@@ -706,7 +707,7 @@ const Player = () => {
                       >
                         <div className="mnp-artwork-wrap adjacent">
                           <img
-                            src={nextCover}
+                            src={artworkUrl(nextCover)}
                             alt=""
                             className="mnp-artwork-img"
                             draggable={false}
@@ -718,7 +719,7 @@ const Player = () => {
                         </div>
                         <div
                           className="mnp-art-reflection"
-                          style={{ backgroundImage: `url("${nextCover}")` }}
+                          style={{ backgroundImage: `url("${artworkUrl(nextCover)}")` }}
                         />
                       </div>
                     )}
@@ -751,7 +752,7 @@ const Player = () => {
                             aria-label={isPlaying ? 'Pause' : 'Play'}
                           >
                             <img
-                              src={cover}
+                              src={artworkUrl(cover)}
                               alt={currentTrack.name}
                               className="mnp-artwork-img"
                               draggable={false}
@@ -768,7 +769,7 @@ const Player = () => {
                           </button>
                           <div
                             className={`mnp-art-reflection ${isPlaying ? 'playing' : 'paused'}`}
-                            style={{ backgroundImage: `url("${cover}")` }}
+                            style={{ backgroundImage: `url("${artworkUrl(cover)}")` }}
                             aria-hidden="true"
                           />
                         </>
@@ -786,7 +787,7 @@ const Player = () => {
                       >
                         <div className="mnp-artwork-wrap adjacent">
                           <img
-                            src={autoTransition.cover}
+                            src={artworkUrl(autoTransition.cover)}
                             alt=""
                             className="mnp-artwork-img"
                             draggable={false}
@@ -798,7 +799,7 @@ const Player = () => {
                         </div>
                         <div
                           className="mnp-art-reflection"
-                          style={{ backgroundImage: `url("${autoTransition.cover}")` }}
+                          style={{ backgroundImage: `url("${artworkUrl(autoTransition.cover)}")` }}
                         />
                       </div>
                     )}

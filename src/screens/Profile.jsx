@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useState } from 'react';
 import {
   FaSignOutAlt,
@@ -162,7 +163,7 @@ const Profile = ({ demo, onSignOut }) => {
         style={{ background: 'linear-gradient(135deg, rgba(29, 185, 84, 0.2), rgba(56, 189, 248, 0.12))' }}
       >
         <img
-          src={info.image || FALLBACK_COVER}
+          src={artworkUrl(info.image || FALLBACK_COVER)}
           alt={info.name}
           className="profile-hero-avatar"
           onError={(e) => {

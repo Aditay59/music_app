@@ -2,26 +2,9 @@
   command = "npm run build"
   publish = "dist"
 
-[functions]
-  directory = "netlify/functions"
-
-# Serverless proxy avoids Apple's 301 -> musics:// redirect for iPhone Safari User-Agents!
 [[redirects]]
-  from = "/api/itunes/*"
-  to = "/.netlify/functions/itunes/:splat"
-  status = 200
-  force = true
-
-[[redirects]]
-  from = "/api/lrclib/*"
-  to = "https://lrclib.net/:splat"
-  status = 200
-  force = true
-
-# Shared canonical videoId cache & global SerpApi usage counter (Netlify Blobs)
-[[redirects]]
-  from = "/api/video-cache"
-  to = "/.netlify/functions/video-cache"
+  from = "/api/tunebox-media/*"
+  to = "https://tunebox-backend-92qe.onrender.com/api/v1/tracks/:splat"
   status = 200
   force = true
 

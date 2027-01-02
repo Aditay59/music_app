@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import PropTypes from 'prop-types';
 import { FALLBACK_COVER } from '../Spotify/Spotify';
@@ -298,7 +299,7 @@ const ProgressCircle = ({
               y={center - labelRadius}
               width={labelRadius * 2}
               height={labelRadius * 2}
-              href={safeImage}
+              href={artworkUrl(safeImage)}
               preserveAspectRatio="xMidYMid slice"
               clipPath="url(#vsLabelClip)"
               style={{ pointerEvents: 'none' }}

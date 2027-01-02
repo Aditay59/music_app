@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaPlay, FaMusic, FaPlus, FaChevronRight } from 'react-icons/fa';
@@ -216,7 +217,7 @@ const TrackSlideCarousel = ({ tracks, queueLabel, onPlay, perSlide = 4 }) => {
                 >
                   <div className="qp-thumb-wrap">
                     <img
-                      src={t.album?.images?.[0]?.url || FALLBACK_COVER}
+                      src={artworkUrl(t.album?.images?.[0]?.url || FALLBACK_COVER)}
                       alt={t.name}
                       className="qp-thumb"
                       onError={(e) => {
@@ -279,7 +280,7 @@ const MusicShelfRow = ({ title, tracks, onPlay, onSeeAll }) => {
           >
             <div className="playlist-img-wrap music-shelf-art-wrap">
               <img
-                src={t.album?.images?.[0]?.url || FALLBACK_COVER}
+                src={artworkUrl(t.album?.images?.[0]?.url || FALLBACK_COVER)}
                 alt={t.name}
                 className="playlist-img"
                 loading="lazy"
@@ -738,7 +739,7 @@ const Library = ({ onSwitchToFree }) => {
             {heroCollage.map((t, idx) => (
               <img
                 key={t.id}
-                src={t.album?.images?.[0]?.url || FALLBACK_COVER}
+                src={artworkUrl(t.album?.images?.[0]?.url || FALLBACK_COVER)}
                 alt=""
                 className={`home-hero-tile tile-${idx}`}
                 onError={(e) => {
@@ -788,7 +789,7 @@ const Library = ({ onSwitchToFree }) => {
               >
                 <div className="artist-circle-img-wrap">
                   <img
-                    src={artist.image}
+                    src={artworkUrl(artist.image)}
                     alt={artist.name}
                     className="artist-circle-img"
                     loading="lazy"
@@ -841,7 +842,7 @@ const Library = ({ onSwitchToFree }) => {
                 >
                   <div className="playlist-img-wrap">
                     <img
-                      src={playlist.images?.[0]?.url || FALLBACK_COVER}
+                      src={artworkUrl(playlist.images?.[0]?.url || FALLBACK_COVER)}
                       alt={playlist.name}
                       className="playlist-img"
                       onError={(e) => {
@@ -905,7 +906,7 @@ const Library = ({ onSwitchToFree }) => {
               >
                 <div className="playlist-img-wrap">
                   <img
-                    src={album.image || FALLBACK_COVER}
+                    src={artworkUrl(album.image || FALLBACK_COVER)}
                     alt={album.name}
                     className="playlist-img"
                     onError={(e) => {

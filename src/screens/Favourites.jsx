@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FaHeart, FaPlay, FaSearch } from 'react-icons/fa';
@@ -165,7 +166,7 @@ const Favourites = ({ onSwitchToFree }) => {
                 </span>
                 <div className="track-main">
                   <img
-                    src={track.album?.images?.[0]?.url || FALLBACK_COVER}
+                    src={artworkUrl(track.album?.images?.[0]?.url || FALLBACK_COVER)}
                     alt={track.name}
                     className="track-thumb"
                     onError={(e) => {

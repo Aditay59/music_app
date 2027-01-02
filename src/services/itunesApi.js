@@ -22,65 +22,17 @@ export function normalizeITunesTrack(item) {
     // Preview clip duration is ~30s; store full track ms separately for display
     duration_ms: 30000,
     full_duration_ms: item.trackTimeMillis || 30000,
-    preview_url: item.previewUrl.replace('http://', 'https://'),
+    preview_url: `/api/tunebox-media/itunes/${encodeURIComponent(item.trackId)}/stream?mode=proxy`,
     external_url: item.trackViewUrl || 'https://music.apple.com/',
     genre: item.primaryGenreName || '',
     source: 'itunes',
   };
 }
 
-let jsonpCounter = 0;
-
-function fetchITunesJsonp(baseUrl) {
-  return new Promise((resolve, reject) => {
-    const cbName = `__vsItunesCb_${Date.now()}_${jsonpCounter += 1}`;
-    const script = document.createElement('script');
-    const cleanup = () => {
-      try {
-        delete window[cbName];
-      } catch {
-        window[cbName] = undefined;
-      }
-      script.remove();
-    };
-    const timer = setTimeout(() => {
-      cleanup();
-      reject(new Error('iTunes search timed out'));
-    }, 10000);
-
-    window[cbName] = (data) => {
-      clearTimeout(timer);
-      cleanup();
-      resolve(data);
-    };
-    script.onerror = () => {
-      clearTimeout(timer);
-      cleanup();
-      reject(new Error('Could not reach iTunes Search API'));
-    };
-    script.src = `${baseUrl}&callback=${encodeURIComponent(cbName)}`;
-    document.head.appendChild(script);
-  });
-}
-
 async function fetchITunesJson(path) {
-  const proxyUrl = `/api/itunes/${path}`;
-  const directUrl = `https://itunes.apple.com/${path}`;
-
-  try {
-    const res = await fetch(proxyUrl);
-    if (!res.ok) throw new Error(`Music search failed (${res.status})`);
-    return await res.json();
-  } catch (proxyErr) {
-    if (import.meta.env.DEV) throw proxyErr;
-    try {
-      const res = await fetch(directUrl);
-      if (!res.ok) throw new Error(`Music search failed (${res.status})`);
-      return await res.json();
-    } catch {
-      return await fetchITunesJsonp(directUrl);
-    }
-  }
+  const response = await fetch(`/api/tunebox/itunes/${path}`);
+  if (!response.ok) throw new Error(`Music search failed (${response.status})`);
+  return response.json();
 }
 
 const ITUNES_VARIANT_RE =

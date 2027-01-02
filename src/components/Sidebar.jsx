@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { useEffect, useState } from 'react';
 import { MdFavorite } from 'react-icons/md';
 import { FaSearch } from 'react-icons/fa';
@@ -54,7 +55,7 @@ const Sidebar = ({ demo }) => {
           to="/profile"
           icon={
             <img
-              src={profile.image || FALLBACK_COVER}
+              src={artworkUrl(profile.image || FALLBACK_COVER)}
               alt={profile.name}
               className="profile-nav-avatar"
               onError={(e) => {

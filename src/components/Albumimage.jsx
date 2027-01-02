@@ -1,3 +1,4 @@
+import { artworkUrl } from '../utils/providerAssets';
 import { FALLBACK_COVER } from '../Spotify/Spotify';
 import '../styles/albumImage.css';
 
@@ -6,7 +7,7 @@ const Albumimage = ({ url }) => {
   return (
     <div className="albumImage">
       <img
-        src={safeUrl}
+        src={artworkUrl(safeUrl)}
         alt="Album cover"
         className="albumImage-main"
         onError={(e) => {
@@ -14,7 +15,7 @@ const Albumimage = ({ url }) => {
         }}
       />
       <img
-        src={safeUrl}
+        src={artworkUrl(safeUrl)}
         alt=""
         aria-hidden="true"
         className="albumImage-shadow"
